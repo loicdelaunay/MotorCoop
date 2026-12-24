@@ -14,7 +14,7 @@ import {
 } from '@shared/cosmetics';
 import { LEVELS, levelById } from '@shared/levels';
 import { counts, isUnlocked, levelOpen } from '@shared/progress';
-import type { LevelDef, Medal, PlayerResult } from '@shared/types';
+import { TICK_RATE, type LevelDef, type Medal, type PlayerResult } from '@shared/types';
 import type { GameSession } from '../game/session';
 import { lang, t } from '../i18n';
 import { looks, progress, recordResult, setLook, syncProgress } from '../store';
@@ -139,7 +139,7 @@ export function quitMatch(): void {
 
 // ───────────────────────── résultat ─────────────────────────
 
-export type SendState = 'none' | 'sending' | { rank: number } | 'failed' | 'outdated';
+export type SendState = 'none' | 'sending' | { rank: number } | 'failed' | 'outdated' | 'long';
 export interface Outcome {
   level: LevelDef;
   mode: Mode;
@@ -252,8 +252,10 @@ async function send(o: Outcome, tracks: InputBits[][]): Promise<void> {
     if (outcome.peek() === o) sending.value = s;
   };
   const counts = o.ticks >= 0 && (level.kind === 'race' ? m === 'solo' : m === 'local' || (m === 'net' && !roomGuest.peek()));
-  show(counts ? 'sending' : 'none');
-  if (!counts) return;
+  // le serveur refuse les parties trop longues à rejouer : autant le dire que d'annoncer une panne
+  const long = counts && tracks[0].length > (level.kind === 'race' ? 10 : 30) * 60 * TICK_RATE;
+  show(long ? 'long' : counts ? 'sending' : 'none');
+  if (!counts || long) return;
   try {
     const { rank } = await submit(level, o.looks, tracks);
     show({ rank });

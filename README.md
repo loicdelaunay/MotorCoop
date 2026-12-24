@@ -47,7 +47,7 @@ Un seul processus Node tourne derrière le nginx déjà en place, sans Docker. L
 | Frein, puis marche arrière | ↓ | S | LT |
 | Se pencher en arrière, en avant | ← → | A D (Q D en AZERTY) | stick gauche ou croix ← → |
 | Réapparaître | Entrée | R | B ou X |
-| Klaxon | Maj droite | F | Y |
+| Klaxon | Effacer | F | Y |
 | Émotes | 1 à 6 du pavé numérique | 1 à 6 | croix ↑ ↓, seule ou avec LB / RB |
 | Menu | Échap | Échap | Start |
 

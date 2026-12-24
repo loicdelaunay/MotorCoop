@@ -61,6 +61,7 @@ register({
     'lobby.state.relay': 'Connexion par relais',
     'lobby.state.ms': '{ms} ms',
     'lobby.state.reconnecting': 'Connexion coupée, nouvel essai',
+    'lobby.err.updated': 'Le jeu a été mis à jour. Recharge la page.',
     'lobby.err.offline': 'Le serveur ne répond pas. Vérifie ta connexion, puis réessaie.',
 
     'map.title': 'Campagne',
@@ -226,6 +227,7 @@ register({
     'result.sent': 'Au classement : {rank}e',
     'result.sent1': 'Premier du classement',
     'result.unsent': 'Temps gardé ici. Le classement ne répond pas.',
+    'result.long': 'Partie trop longue pour le classement.',
     'result.outdated': 'Recharge la page pour envoyer tes temps : le jeu a été mis à jour.',
     'result.joke.close.0': 'Ça s’est joué à la couche de peinture.',
     'result.joke.close.1': 'La photo d’arrivée est floue, mais elle est formelle.',
@@ -397,6 +399,7 @@ register({
     'lobby.state.relay': 'Relayed connection',
     'lobby.state.ms': '{ms} ms',
     'lobby.state.reconnecting': 'Connection dropped, trying again',
+    'lobby.err.updated': 'The game has been updated. Reload the page.',
     'lobby.err.offline': 'The server isn’t answering. Check your connection, then try again.',
 
     'map.title': 'Campaign',
@@ -562,6 +565,7 @@ register({
     'result.sent': 'Leaderboard rank: {rank}',
     'result.sent1': 'Top of the leaderboard',
     'result.unsent': 'Time saved here. The leaderboard isn’t answering.',
+    'result.long': 'Too long a run for the leaderboard.',
     'result.outdated': 'Reload the page to send your times: the game was updated.',
     'result.joke.close.0': 'It came down to a coat of paint.',
     'result.joke.close.1': 'The photo finish is blurry, but it’s final.',

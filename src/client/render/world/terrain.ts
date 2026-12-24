@@ -37,6 +37,9 @@ export function buildTerrain(level: LevelDef, ground: Ground, scene: Scene, bank
     const b = bounds(s.pts);
     const ao = (x: number, y: number, nx: number, ny: number) => ground.occlusion(x, y, nx, ny);
     if (s.ghost) {
+      // un simple poteau net devant la piste coupe l'image et semble s'arrêter dans le vide : les silhouettes
+      // floues du premier plan (overlay.ts) donnent déjà cette profondeur, en mieux
+      if (s.skin === 'beam' && b.x1 - b.x0 < 0.8) return;
       const m = new Mold();
       solid(m, s.pts, s.skin, { paint: s.paint, beamPaint: theme.beamPaint, z: [-1.75, -1.15] });
       // un danger ne doit jamais se cacher derrière un ornement

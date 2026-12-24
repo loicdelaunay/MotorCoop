@@ -1,3 +1,4 @@
+import { signText } from './signs';
 import type { DecorDef, DecorKind } from '@shared/types';
 import { spark, type Actor, type Stage } from './actors';
 import { ART } from './art';
@@ -170,7 +171,7 @@ class Decor implements Actor {
         break;
       }
       case 'text': {
-        const t = (d.text ?? '').toUpperCase();
+        const t = signText(d.text ?? '');
         if (!t) return;
         const h = (d.h ?? 1.3) * k;
         const px = 128;
@@ -206,7 +207,7 @@ class Decor implements Actor {
       case 'sign': {
         const { w, h } = this.stand(s, 'signboard', front);
         if (!d.text) break;
-        const t = d.text.toUpperCase();
+        const t = signText(d.text);
         const tex = s.bank.custom(`sign:${t}`, 384, 192, (g) => {
           g.textAlign = 'center';
           g.textBaseline = 'middle';

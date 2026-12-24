@@ -4,7 +4,7 @@ import { canvas, chipMask } from './noise';
  * L'illustration du titre est une seule image. Pour que son conteneur se balance vraiment et porte le titre,
  * on la sépare en deux à l'exécution : un fond où le ciel est rebouché, et un calque découpé (élingues et
  * conteneur) sur lequel MOTO-COOP est peint en suivant la perspective et les ondulations de la tôle.
- * Toutes les coordonnées sont en pixels de l'image livrée (1344 × 756) ; si elle change, elles sont à remesurer.
+ * Toutes les coordonnées sont mesurées sur un cadrage de 1344 × 756 ; l'image livrée peut être plus grande, à la même forme.
  */
 export const ART = {
   w: 1344,
@@ -31,20 +31,26 @@ const inside = (p: readonly number[], x: number, y: number): boolean => {
   return c;
 };
 
+/** pixels de l'image livrée par unité de mesure */
+const density = (img: HTMLImageElement): number => (img.naturalWidth || ART.w) / ART.w;
+
 /** Fond : sous le calque mobile, chaque colonne est refaite d'un fondu entre le ciel du dessus et la brume du dessous. */
-export function paintBack(img: CanvasImageSource): HTMLCanvasElement {
-  const [c, g] = canvas(ART.w, ART.h);
-  g.drawImage(img, 0, 0, ART.w, ART.h);
+export function paintBack(img: HTMLImageElement): HTMLCanvasElement {
+  const z = density(img);
+  const px = (v: number) => Math.round(v * z);
+  const [c, g] = canvas(px(ART.w), px(ART.h));
+  g.drawImage(img, 0, 0, c.width, c.height);
   const { x, y, w, h } = ART.layer;
-  const X = x - 4;
-  const W = w + 8;
-  const d = g.getImageData(X, y - 30, W, h + 60);
+  const X = px(x - 4);
+  const Y = px(y - 30);
+  const W = px(w + 8);
+  const d = g.getImageData(X, Y, W, px(h + 60));
   const at = (i: number, j: number) => (j * W + i) * 4;
   for (let i = 0; i < W; i++) {
     let a = -1;
     let b = -1;
     for (let j = 0; j < d.height; j++)
-      if (inside(CUT, X + i + 0.5, y - 30 + j + 0.5)) {
+      if (inside(CUT, (X + i + 0.5) / z, (Y + j + 0.5) / z)) {
         if (a < 0) a = j;
         b = j;
       }
@@ -62,20 +68,20 @@ export function paintBack(img: CanvasImageSource): HTMLCanvasElement {
         }
       return s / n;
     };
-    const up = [0, 1, 2].map((k) => mean(a - 7, k));
-    const down = [0, 1, 2].map((k) => mean(b + 3, k));
+    const up = [0, 1, 2].map((k) => mean(a - px(7), k));
+    const down = [0, 1, 2].map((k) => mean(b + px(3), k));
     for (let j = a - 1; j <= b + 1; j++) {
       const t = (j - a) / Math.max(1, b - a);
       const s = t * t * (3 - 2 * t);
       for (let k = 0; k < 3; k++) d.data[at(i, j) + k] = up[k] + (down[k] - up[k]) * s;
     }
   }
-  g.putImageData(d, X, y - 30);
+  g.putImageData(d, X, Y);
   return c;
 }
 
 /** Calque mobile, à l'échelle k : le titre y est peint net même si l'illustration est agrandie. */
-export function paintSwing(img: CanvasImageSource, text: string, k: number): HTMLCanvasElement {
+export function paintSwing(img: HTMLImageElement, text: string, k: number): HTMLCanvasElement {
   const L = ART.layer;
   const [c, g] = canvas(L.w * k, L.h * k);
   g.imageSmoothingQuality = 'high';
@@ -83,7 +89,8 @@ export function paintSwing(img: CanvasImageSource, text: string, k: number): HTM
   g.beginPath();
   for (let i = 0; i < CUT.length; i += 2) g.lineTo((CUT[i] - L.x) * k, (CUT[i + 1] - L.y) * k);
   g.clip();
-  g.drawImage(img, L.x, L.y, L.w, L.h, 0, 0, c.width, c.height);
+  const z = density(img);
+  g.drawImage(img, L.x * z, L.y * z, L.w * z, L.h * z, 0, 0, c.width, c.height);
   g.restore();
 
   // pochoir à plat, puis déformé colonne par colonne : les montants étant verticaux, c'est exact

@@ -1,7 +1,7 @@
 import type { RefObject } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
-/** Plateau tournant dans l'illustration du garage (1344 × 756) : à remesurer si l'image change. */
+/** Plateau tournant dans l'illustration du garage, mesuré sur un cadrage de 1344 × 756 : à remesurer si l'image change. */
 const PLATE = { x: 890, y: 607 };
 const SIZE = { w: 1344, h: 756 };
 /** Cadrage de render/showroom.ts, en mètres : où tombe le pied de la moto dans l'aperçu. */

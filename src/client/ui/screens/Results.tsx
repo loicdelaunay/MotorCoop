@@ -103,7 +103,7 @@ function Sending() {
   const s = sending.value;
   if (s === 'none') return null;
   const text =
-    s === 'sending' ? t('result.send') : s === 'failed' ? t('result.unsent') : s === 'outdated' ? t('result.outdated') : s.rank === 1 ? t('result.sent1') : t('result.sent', { rank: s.rank });
+    s === 'sending' ? t('result.send') : s === 'failed' ? t('result.unsent') : s === 'outdated' ? t('result.outdated') : s === 'long' ? t('result.long') : s.rank === 1 ? t('result.sent1') : t('result.sent', { rank: s.rank });
   return (
     <p class="sending quiet" role="status">
       {text}

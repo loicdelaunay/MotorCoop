@@ -20,7 +20,9 @@ export const mate = computed<RoomPlayer | null>(() => (roomView.value ? roomView
 export type Joining = { what: 'create' } | { what: 'join'; code: string } | null;
 export const joining = signal<Joining>(null);
 /** Pourquoi il n'y a pas (ou plus) de salon ; affiché sur l'écran du salon, avec quoi faire. */
-export const roomError = signal<{ type: NetErrorType; code: string } | null>(null);
+/** erreurs du réseau, plus « updated » : cet onglet date d'avant la dernière mise à jour du jeu */
+export type RoomErrorType = NetErrorType | 'updated';
+export const roomError = signal<{ type: RoomErrorType; code: string } | null>(null);
 
 /**
  * Jaune = joueur 1, bleu = joueur 2 : cette règle prime sur le garage quand un pilote porterait
@@ -55,7 +57,11 @@ async function enter(what: NonNullable<Joining>): Promise<void> {
     joining.value = what;
   });
   try {
-    const net = await loadNet();
+    const net = await loadNet().catch(async () => {
+      // fichier disparu alors que le serveur répond : le jeu a été mis à jour depuis l'ouverture de cet onglet
+      const alive = await fetch(document.baseURI, { cache: 'no-store' }).then((r) => r.ok, () => false);
+      throw Object.assign(new Error('réseau'), { type: alive ? 'updated' : 'offline' });
+    });
     const mine = looks.peek()[0];
     const r = what.what === 'create' ? await net.Room.create(dressFor(mine, 0)) : await net.Room.join(what.code, dressFor(mine, 1));
     if (n !== attempt) return r.close();
@@ -63,7 +69,7 @@ async function enter(what: NonNullable<Joining>): Promise<void> {
     room.value = r;
   } catch (e) {
     if (n !== attempt) return;
-    const type = (e as { type?: NetErrorType }).type ?? 'offline';
+    const type = (e as { type?: RoomErrorType }).type ?? 'offline';
     roomError.value = { type, code: what.what === 'join' ? what.code : '' };
   } finally {
     if (n === attempt) joining.value = null;
@@ -100,7 +106,8 @@ const codeInUrl = (): string | null => new URLSearchParams(location.search).get(
 export const invitation = { code: codeInUrl() };
 
 /** Textes d'erreur du réseau : enregistrés par le module net, donc absents si c'est lui qui n'a pas pu se charger. */
-export function netErrorText(type: NetErrorType): string {
+export function netErrorText(type: RoomErrorType): string {
+  if (type === 'updated') return t('lobby.err.updated');
   const key = `net.error.${type}`;
   const s = t(key);
   return s === key ? t('lobby.err.offline') : s;
@@ -166,7 +173,8 @@ export function installRoom(h: Hooks): void {
     if (!was) return;
     const old = was.players[1 - was.me];
     if (v.error && v.error !== was.error) toast(netErrorText(v.error.type), true);
-    if (inGame && was.step === 'playing' && (v.step === 'lobby' || v.step === 'waiting')) {
+    // « loading » : une relance était en cours quand l'autre est parti
+    if (inGame && (was.step === 'playing' || was.step === 'loading') && (v.step === 'lobby' || v.step === 'waiting')) {
       if (!v.error && old) toast(t('play.mateQuit', { name: old.look.name }));
       // sans suivi : la clôture d'une partie lit une foule de signaux qui ne regardent pas le salon
       untracked(hooks.mateGone);

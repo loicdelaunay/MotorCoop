@@ -39,6 +39,10 @@ const TIP_TICKS = 7 * TICK_RATE;
 /** Au-delà, l'équipe cherche : une aide de plus, puis une autre après le même délai. */
 const STUCK_TICKS = 40 * TICK_RATE;
 
+/** Entraide : l'un est passé, l'autre est reparti derrière. Au-delà de ce délai et de cet écart, on leur dit comment se rejoindre. */
+const STRANDED_TICKS = 8 * TICK_RATE;
+const STRANDED_GAP = 8;
+
 /**
  * État du HUD, dérivé des vues de la simulation. Les valeurs discrètes sont des signaux (Preact ne
  * redessine que ce qui change) ; ce qui bouge à chaque image est lu par des « peintres » qui écrivent
@@ -81,6 +85,10 @@ export class HudModel {
   private sectionTick = COUNTDOWN_TICKS;
   private tipsTold = 0;
   private tipEnd = 0;
+  /** joueur resté derrière après une chute, -1 sinon ; depuis quel tick et quel checkpoint d'équipe */
+  private behind = -1;
+  private behindTick = 0;
+  private behindCp = -1;
   private readonly coop: boolean;
 
   constructor(
@@ -217,11 +225,39 @@ export class HudModel {
         });
     }
     const old = this.notices.peek();
-    const alive = old.filter((x) => x.until > this.clock);
+    const stuck = this.stranded(cur, events);
+    const advice = (x: NoticeSpec) => x.key === 'hud.goBack' || x.key === 'hud.callBack';
+    // le conseil disparaît dès qu'il ne sert plus, sans attendre la fin de sa durée
+    const alive = old.filter((x) => x.until > this.clock && (stuck || !advice(x)));
+    if (stuck && !alive.some(advice)) {
+      const i = this.behind;
+      if (this.local.includes(1 - i)) fresh.push({ key: 'hud.goBack', vars: { name: this.names[i] }, tone: 'team', player: 1 - i, ms: 5000 });
+      if (this.local.includes(i)) fresh.push({ key: 'hud.callBack', vars: { name: this.names[1 - i] }, tone: 'team', player: i, ms: 5000 });
+    }
     if (fresh.length === 0 && alive.length === old.length) return;
     for (const s of fresh) alive.push({ ...s, id: ++this.seq, lane: this.laneOf(s.player), until: this.clock + s.ms });
     // deux annonces au plus par emplacement : la plus ancienne cède la place
     this.notices.value = alive.filter((x, k) => alive.slice(k + 1).filter((y) => y.lane === x.lane).length < 2);
+  }
+  /**
+   * Certains passages ne s'ouvrent plus depuis l'autre côté (grande nacelle de docks-4, monte-charge de foundry-4,
+   * rideaux de foundry-3) : si l'un y tombe quand l'autre est passé, il faut repartir ensemble, et rien d'autre ne le dit.
+   */
+  private stranded(cur: WorldView, events: SimEvent[]): boolean {
+    if (!this.coop) return false;
+    const gap = (i: number) => (this.progress[1 - i] - this.progress[i]) * this.course.length;
+    const reset = events.some((e) => e.type === 'reset');
+    const back = events.find((e) => e.type === 'respawn')?.player;
+    if (this.behind < 0 && back !== undefined && gap(back) > STRANDED_GAP) {
+      this.behind = back;
+      this.behindTick = cur.tick;
+      this.behindCp = cur.teamCheckpoint;
+    }
+    if (this.behind < 0) return false;
+    const sprint = duelOn(this.level.kind, cur.teamCheckpoint, this.level.checkpoints.length);
+    const done = cur.bikes.some((b) => b.finishTick >= 0);
+    if (reset || sprint || done || cur.teamCheckpoint !== this.behindCp || gap(this.behind) < STRANDED_GAP) this.behind = -1;
+    return this.behind >= 0 && cur.tick - this.behindTick >= STRANDED_TICKS;
   }
   private laneOf(player: number | undefined): Lane {
     if (player === undefined || this.local.length < 2) return 'center';

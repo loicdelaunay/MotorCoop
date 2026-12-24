@@ -92,6 +92,27 @@ export function GameView(props: GameScreenProps & { engine: Engine }) {
     };
   }, [engine]);
 
+  // ── contexte graphique repris par le système (téléphone à court de mémoire) ──
+  // Pixi le restaure et redessine tout seul ; en attendant l'écran est noir : seul, on met en pause. S'il ne revient
+  // pas, on le dit. Ces évènements ne remontent pas l'arbre : il faut les prendre à la descente.
+  useEffect(() => {
+    const el = stage.current!;
+    let timer = 0;
+    const lost = () => {
+      if (!net) setMenu(true);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setFailed(true), 5000);
+    };
+    const back = () => clearTimeout(timer);
+    el.addEventListener('webglcontextlost', lost, true);
+    el.addEventListener('webglcontextrestored', back, true);
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener('webglcontextlost', lost, true);
+      el.removeEventListener('webglcontextrestored', back, true);
+    };
+  }, [net]);
+
   // ── entrée ──
   const localKey = session.local.join();
   useLayoutEffect(() => {

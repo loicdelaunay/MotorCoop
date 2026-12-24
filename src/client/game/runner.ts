@@ -20,10 +20,14 @@ const GHOST_BUDGET_LOAD = 13;
 const GHOST_BUDGET_IDLE = 7;
 const GHOST_BUDGET_RACE = 1.5;
 
-/** Palier trouvé par le réglage automatique : gardé d'un niveau à l'autre. */
-let autoStart: Quality | null = null;
 const firstGuess = (): Quality => (matchMedia('(pointer: coarse)').matches ? 'medium' : 'high');
-export const startQuality = (q: Quality | 'auto'): Quality => (q === 'auto' ? (autoStart ??= firstGuess()) : q);
+/**
+ * Réglage automatique, commun à toutes les parties : il garde le palier trouvé, mais aussi les paliers refusés.
+ * Refait à chaque « Recommencer », il redécouvrait la machine et l'image changeait de netteté en pleine course.
+ */
+let auto: QualityGovernor | null = null;
+const governor = (): QualityGovernor => (auto ??= new QualityGovernor(firstGuess()));
+export const startQuality = (q: Quality | 'auto'): Quality => (q === 'auto' ? governor().level : q);
 
 /** État réseau montré par le HUD. */
 export type NetHud = NonNullable<GameSession['net']> & { waiting: NonNullable<GameSession['waiting']> | null };
@@ -45,7 +49,7 @@ export class Runner {
   paused = false;
   readonly net = signal<NetHud | null>(null);
 
-  private readonly governor = new QualityGovernor(startQuality('auto'));
+  private readonly governor = governor();
   private quality: Quality | 'auto' = 'auto';
   private readonly faces: (FaceSet | null)[];
   private overFor = 0;
@@ -57,6 +61,7 @@ export class Runner {
   constructor(private readonly p: RunnerParts) {
     this.faces = [...p.session.faces];
     this.net.value = p.session.net && { ...p.session.net, stalled: false, waiting: null };
+    this.governor.settle();
   }
 
   setQuality(q: Quality | 'auto'): void {
@@ -95,7 +100,7 @@ export class Runner {
       if (events.length > 0) audio.onEvents(events, cur);
       if (draw && live && this.quality === 'auto') {
         const q = this.governor.sample(dtMs);
-        if (q) r.setQuality((autoStart = q));
+        if (q) r.setQuality(q);
       }
     }
     this.feel(events);

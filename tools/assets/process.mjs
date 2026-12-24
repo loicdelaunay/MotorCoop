@@ -19,7 +19,7 @@ const find = (it, v) => ['png', 'jpg'].map((e) => `${RAW}${it.dir}__${it.name}__
 
 /** plus grand côté livré, en pixels */
 const SIZE = { obj: 512, bike: 768, pilot: 512, ui: 1344, tex: 512, bg: 2048 };
-const BIG = { 'obj/crane': 1100, 'obj/gantry': 1100, 'obj/scaffolding': 800, 'obj/floodlight': 700, 'obj/lamp': 640 };
+const BIG = { 'obj/crane': 1100, 'obj/gantry': 1100, 'obj/scaffolding': 800, 'obj/floodlight': 700, 'obj/lamp': 640, 'ui/title': 2688, 'ui/garage': 2688 };
 
 const load = async (file) => {
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true });

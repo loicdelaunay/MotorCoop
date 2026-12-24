@@ -8,10 +8,19 @@ import { asset } from '../assets';
 /** Le classement est un plus : aucune de ces fonctions ne doit bloquer ni casser le jeu. */
 const TIMEOUT = 8000;
 /** À l'envoi, le serveur rejoue toute la partie avant de répondre : il peut y avoir la queue. */
-const SUBMIT_TIMEOUT = 60_000;
+const SUBMIT_TIMEOUT = 120_000;
+/** File pleine ou trop d'envois : on patiente au plus ce délai, une seule fois. */
+const MAX_WAIT = 30;
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(asset(path), { ...init, signal: AbortSignal.timeout(init?.method === 'POST' ? SUBMIT_TIMEOUT : TIMEOUT) });
+  const post = init?.method === 'POST';
+  const ask = () => fetch(asset(path), { ...init, signal: AbortSignal.timeout(post ? SUBMIT_TIMEOUT : TIMEOUT) });
+  let r = await ask();
+  const wait = Number(r.headers.get('retry-after') ?? NaN);
+  if (post && (r.status === 503 || r.status === 429) && wait <= MAX_WAIT) {
+    await new Promise((done) => setTimeout(done, wait * 1000));
+    r = await ask();
+  }
   const type = r.headers.get('content-type') ?? '';
   if (!type.includes('json')) throw new ScoreError('server');
   const body = (await r.json()) as T | ApiError;

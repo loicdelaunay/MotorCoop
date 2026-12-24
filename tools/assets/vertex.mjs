@@ -74,6 +74,18 @@ if (cmd === 'test') {
     console.log(key, v, await saveImage(r, `${OUT}raw/${it.dir}__${it.name}__${v}`));
     await charge(`direct ${key}`, process.env.SIZE === '2K' ? PRICE.live2k : PRICE.live1k);
   }
+} else if (cmd === 'upscale') {
+  // agrandit la variante retenue d'une illustration en 2K, même cadrage : <clé> <variante>
+  const [key, v] = process.argv.slice(3);
+  const it = IMAGES.find((i) => `${i.dir}/${i.name}` === key);
+  const src = ['jpg', 'png'].map((e) => `${OUT}raw/${it.dir}__${it.name}__${v}.${e}`).find(existsSync);
+  const body = {
+    contents: [{ role: 'user', parts: [{ inlineData: { mimeType: src.endsWith('png') ? 'image/png' : 'image/jpeg', data: (await readFile(src)).toString('base64') } }] }], // l'agrandissement refuse tout texte
+    generationConfig: { responseModalities: ['IMAGE'], imageConfig: { imageSize: '2K', task: 'UPSCALE' } },
+  };
+  const r = await api(`${VX}/publishers/google/models/${MODEL}:generateContent`, json(body));
+  await charge(`agrandissement ${key}`, PRICE.live2k);
+  console.log(key, await saveImage(r, `${OUT}raw/${it.dir}__${it.name}__2k`));
 } else if (cmd === 'submit') {
   const only = process.argv.slice(3);
   const items = only.length ? IMAGES.filter((i) => only.includes(`${i.dir}/${i.name}`)) : IMAGES;

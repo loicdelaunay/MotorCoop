@@ -14,7 +14,7 @@ import { installPlates } from './ui/art/plates';
 import { chooseMode, installFlow } from './ui/flow';
 import { startMenuInput } from './ui/focus';
 import { closers } from './ui/kit';
-import { audio, loadGame } from './ui/modules';
+import { audio, loadGame, loadNet } from './ui/modules';
 import { back, route, startNav, type Route } from './ui/nav';
 import { invitation } from './ui/roomflow';
 import { garageTab } from './ui/screens/Garage';
@@ -41,4 +41,16 @@ if (invitation.code) chooseMode('net');
 // Le titre est affiché : le reste peut arriver sans gêner personne.
 audio.start();
 const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 600));
-idle(() => void loadGame().catch(() => undefined));
+idle(() => void loadGame().then(loadNet).catch(() => undefined));
+
+// Le jeu a été mis à jour et un fichier de l'ancienne version n'existe plus : on recharge, une seule fois,
+// et seulement depuis l'écran titre pour ne jamais interrompre quelqu'un.
+window.addEventListener('vite:preloadError', () => {
+  try {
+    if (route.peek() !== 'title' || sessionStorage.getItem('mc.reloaded')) return;
+    sessionStorage.setItem('mc.reloaded', '1');
+    location.reload();
+  } catch {
+    /* sans stockage de session, on ne risque pas une boucle de rechargement */
+  }
+});
