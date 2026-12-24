@@ -447,8 +447,8 @@ export class RollbackSession implements GameSession {
       return;
     }
     const lost = silence > SILENT_MS;
-    // il répond encore mais son jeu n'avance plus : onglet en arrière-plan
-    const reason = lost ? 'lost' : usual === 'start' && !this.peerAway ? 'start' : 'away';
+    // « absent » seulement s'il a lui-même annoncé quitter l'onglet : un appareil qui rame n'est pas un départ
+    const reason = this.peerAway && !lost ? 'away' : lost ? 'lost' : usual;
     const left = lost ? LOST_MS - silence : AWAY_MS - stuck;
     if (left <= 0) this.end('peer-lost');
     else this.waiting = { reason, left: Math.ceil(left / 1000) };

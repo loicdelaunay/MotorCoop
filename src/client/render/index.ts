@@ -60,6 +60,8 @@ interface Loaded {
   root: Container;
   bikesLayer: Container;
   bikes: BikeSprite[];
+  /** file de chaque moto, k = 1 quand elles roulent côte à côte (elles se traversent alors) */
+  lanes: { lane: Container; k: number }[];
   heads: { front: Lamp; rear: Lamp }[];
   views: { bikes: BikeView[]; mechs: MechView[]; props: Pose[] };
   subjects: Subject[];
@@ -196,13 +198,18 @@ export class GameRenderer {
     const overlay = new Overlay(scene, bank, level, theme, looks.map((l) => l.name));
     const root = new Container();
     root.addChild(backdrop.view, world, overlay.view);
-    for (const b of bikes) bikesLayer.addChild(b.view);
+    const lanes = bikes.map((b) => {
+      const lane = new Container();
+      lane.addChild(b.view);
+      bikesLayer.addChild(lane);
+      return { lane, k: 1 };
+    });
     const heads = bikes.map(() => ({
       front: lights.add(lamp({ x: 0, y: 0, z: -0.35, r: 15, col: [1, 0.93, 0.76], i: 1.25, halo: 0.5, spot: true, cos: 0.8, beam: 6.5, on: 0 })),
       rear: lights.add(lamp({ x: 0, y: 0, z: 0, r: 2.2, col: [1, 0.16, 0.1], i: 0.28, halo: 0.4, on: 0 })),
     }));
     return {
-      level, bank, scene, stage, terrain, backdrop, overlay, gates, actors, pool, world, root, bikesLayer, bikes, heads, views,
+      level, bank, scene, stage, terrain, backdrop, overlay, gates, actors, pool, world, root, bikesLayer, bikes, lanes, heads, views,
       finishing: new Finishing(scene, bank, theme),
       quads: [lines, dustQ, glows, over, frontQ],
       subjects: looks.map(() => ({ x: 0, y: 0, vx: 0, vy: 0, up: 0 })),
@@ -368,22 +375,31 @@ export class GameRenderer {
   }
 
   private moveBikes(L: Loaded, dt: number, tick: number): void {
-    const { views, bikes, heads, stage: s } = L;
+    const { views, bikes, heads, lanes, stage: s } = L;
+    // Au départ et après une réapparition, les motos se traversent : deux files, l'une devant l'autre,
+    // pour qu'aucun pilote ne soit caché. Dès qu'elles sont solides, elles partagent la même trajectoire.
+    const near = bikes.length === 2 && Math.abs(views.bikes[0].chassis.x - views.bikes[1].chassis.x) < 4 && !(views.bikes[0].solid && views.bikes[1].solid);
+    const front = this.local.length === 1 ? this.local[0] : 0;
     for (let i = 0; i < bikes.length; i++) {
       const b = views.bikes[i];
+      const l = lanes[i];
+      l.k += ((near ? 1 : 0) - l.k) * Math.min(1, dt * 3.5);
+      const side = i === front ? 1 : -1;
+      l.lane.position.set(side * 0.34 * l.k, -side * 0.17 * l.k);
+      if (i === front && l.lane.parent && l.lane.parent.children[l.lane.parent.children.length - 1] !== l.lane) l.lane.parent.addChild(l.lane);
       bikes[i].update(b, dt, tick);
       this.effects.bike(s, b, i, bikes[i].lightAnchors().exhaust);
-      const { front, rear } = heads[i];
+      const { front: beam, rear } = heads[i];
       const at = bikes[i].lightAnchors();
-      front.x = at.head.x;
-      front.y = at.head.y;
-      front.dx = Math.cos(at.head.a);
-      front.dy = Math.sin(at.head.a);
-      rear.x = at.tail.x;
-      rear.y = at.tail.y;
+      beam.x = at.head.x + l.lane.x;
+      beam.y = at.head.y + l.lane.y;
+      beam.dx = Math.cos(at.head.a);
+      beam.dy = Math.sin(at.head.a);
+      rear.x = at.tail.x + l.lane.x;
+      rear.y = at.tail.y + l.lane.y;
       // après une chute, le phare grésille puis lâche
       const down = b.status === 'crashed';
-      front.on = down ? (b.crashT < 70 && Math.sin(this.time * 57) > -0.2 ? 0.7 : 0) : 1;
+      beam.on = down ? (b.crashT < 70 && Math.sin(this.time * 57) > -0.2 ? 0.7 : 0) : 1;
       rear.on = down ? 0.3 : 0.45 + 0.55 * b.brake;
     }
     const g = this.ghost;

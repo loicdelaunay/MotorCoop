@@ -122,11 +122,13 @@ export class Pen {
     return this;
   }
   private commit(pts: Vec[]): void {
-    this.b.solids.push({ pts: pts.flat().map((v) => Math.round(v * 1000) / 1000), skin: this.skin, ...this.opts });
+    this.b.solids.push({ pts: pts.flat().map(mm), skin: this.skin, ...this.opts });
   }
 }
 
 type Def<T extends { kind: string }> = Omit<T, 'kind'>;
+/** Millimètre : gomme les écarts de Math.sin/cos entre navigateurs, qui désynchroniseraient les joueurs. */
+const mm = (v: number): number => Math.round(v * 1000) / 1000;
 
 export class Builder {
   solids: SolidDef[] = [];
@@ -145,7 +147,7 @@ export class Builder {
     return new Pen(this, x, y, skin, opts);
   }
   poly(pts: Vec[], skin: Skin, paint?: number): this {
-    this.solids.push({ pts: pts.flat(), skin, paint });
+    this.solids.push({ pts: pts.flat().map(mm), skin, paint });
     return this;
   }
   /** boîte : (x, y) = coin bas gauche ; deg = rotation autour du centre */
@@ -182,11 +184,11 @@ export class Builder {
     return this;
   }
   mover(d: Omit<Def<MoverDef>, 'id'> & { id?: string }): this {
-    this.mechs.push({ kind: 'mover', id: this.uid('mover'), ...d });
+    this.mechs.push({ kind: 'mover', id: this.uid('mover'), ...d, shape: d.shape.map(mm) });
     return this;
   }
   rotor(d: Omit<Def<RotorDef>, 'id'> & { id?: string }): this {
-    this.mechs.push({ kind: 'rotor', id: this.uid('rotor'), ...d });
+    this.mechs.push({ kind: 'rotor', id: this.uid('rotor'), ...d, shape: d.shape.map(mm) });
     return this;
   }
   seesaw(d: Omit<Def<SeesawDef>, 'id'> & { id?: string }): this {
