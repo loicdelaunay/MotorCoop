@@ -201,3 +201,26 @@ Les images générées ont été recadrées et optimisées par `tools/assets/pro
 - Aucune requête vers un domaine tiers à l'exécution, sauf un serveur STUN pour les parties par internet.
 - Clavier complet dans les menus, manette aussi ; focus visible ; `prefers-reduced-motion` respecté (secousses et flashs réduits).
 - Textes accentués corrects partout.
+
+## 8. Contrats ajoutés
+
+```ts
+// game/index.tsx : écran de jeu complet (rendu + audio + HUD + pause + tactile) autour d'une session
+export function GameScreen(props: {
+  session: GameSession;
+  mode: 'solo' | 'local' | 'net';
+  ghost?: GhostData | null;
+  /** abandon depuis le menu pause */
+  onQuit(): void;
+  /** recommencer le niveau (absent en réseau pour l'invité) */
+  onRestart?: () => void;
+  /** appelé une fois, ~1,5 s après la fin du niveau */
+  onDone(r: { results: PlayerResult[]; tracks: InputBits[][] }): void;
+}): JSX.Element;
+export function createLocalSession(o: { level: LevelDef; looks: PlayerLook[]; faces: (FaceSet | null)[]; input: InputSource }): GameSession;
+/** clavier + manettes + tactile ; players = joueurs locaux (1 ou 2) */
+export function createInput(o: { players: number[]; host: HTMLElement }): { source: InputSource; dispose(): void; /** appareils détectés, pour l'aide à l'écran */ devices: Signal<…> };
+
+// i18n.ts, store.ts, assets.ts : déjà écrits, à utiliser tels quels
+// server/rooms.ts : export function attachRooms(server: http.Server, o: { path: string; maxRooms?: number }): { close(): void; stats(): { rooms: number; clients: number } }
+```
