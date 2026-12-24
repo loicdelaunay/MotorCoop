@@ -1,0 +1,3 @@
+{
+  "saut": { "level": "docks-1", "proof": "docks-1", "runs": ["puce"], "bikes": ["puce"], "looks": [{ "name": "", "paint": 0, "helmet": "cross", "suit": 0, "suitAccent": 5, "decal": "bolt", "face": 3 }], "from": 850, "seconds": 5, "caption": { "text": "Dose les gaz. Atterris droit.", "at": 0.6, "until": 4.6 } }
+}
