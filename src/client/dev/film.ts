@@ -26,7 +26,8 @@ export interface Shot {
   follow?: number[];
   split?: 'auto' | 'never';
   caption?: { text: string; at: number; until: number; coop?: boolean };
-  /** reproduit la fin de piste après la dernière entrée : gaz coupés */
+  /** à partir de ce tick, le premier pilote fait n'importe quoi (scènes de chute) */
+  cut?: { tick: number; throttle: number; lean: number; brake?: number };
 }
 const FPS = 60;
 const $ = (id: string) => document.getElementById(id)!;
@@ -60,7 +61,8 @@ class Take {
   }
   private step(): void {
     const t = this.sim.tick;
-    this.sim.step(this.tracks.map((k) => k[t] ?? mk(0)));
+    const c = this.shot.cut;
+    this.sim.step(this.tracks.map((k, i) => (c && i === 0 && t >= c.tick ? mk(c.throttle, c.lean, c.brake ?? 0) : (k[t] ?? mk(0)))));
     this.events.push(...this.sim.events);
   }
   /** avance d'une image ; renvoie l'alpha d'interpolation et le temps de jeu écoulé */
@@ -85,11 +87,11 @@ let count = 0;
 
 const film = {
   ready: true,
-  async load(shot: Shot): Promise<void> {
+  async load(shot: Shot, lead = 50): Promise<void> {
     g ??= await GameRenderer.create($('host'), { quality: 'high' });
     const level = levelById(shot.level)!;
     take?.sim.free();
-    take = new Take({ ...shot, from: Math.max(1, shot.from - 50) }, level);
+    take = new Take({ ...shot, from: Math.max(1, shot.from - lead) }, level);
     const looks = looksOf(shot);
     const faces = await Promise.all(looks.map((l) => (l.face >= 0 ? builtinFace(l.face) : Promise.resolve(null))));
     await g.setLevel(level, looks, faces);
@@ -97,13 +99,16 @@ const film = {
     g.setView({ follow: shot.follow ?? shot.bikes.map((_, i) => i), split: shot.split ?? 'never', local: shot.bikes.map((_, i) => i) });
     await document.fonts.load("800 60px 'Big Shoulders Stencil'");
     // mise en route hors champ : la caméra, les particules et les lumières se posent avant la première image
-    for (let i = 0; i < 50; i++) this.draw(1);
+    for (let i = 0; i < lead; i++) this.draw(1);
     take = Object.assign(take, { shot });
     (take as unknown as { n: number }).n = 0;
     count = 0;
     const c = $('cap');
     c.className = shot.caption?.coop ? 'vert' : '';
     c.firstElementChild!.textContent = shot.caption?.text ?? '';
+  },
+  quality(q: 'low' | 'medium' | 'high'): void {
+    g?.setQuality(q);
   },
   draw(force?: number): void {
     if (!take || !g) return;
@@ -119,6 +124,12 @@ const film = {
     const { alpha, dt } = take.next();
     g.frame(take.prev, take.cur, alpha, dt);
     if (take.events.length) g.onEvents(take.events, take.cur);
+  },
+  /** avance de n images en n'en dessinant que les dernières : assez pour un essai, la caméra se recale */
+  skip(n: number): void {
+    const drawn = Math.min(14, n);
+    if (take) for (let i = 0; i < n - drawn; i++, count++) take.next();
+    for (let i = 0; i < drawn; i++) this.frame();
   },
   frame(): void {
     this.draw();

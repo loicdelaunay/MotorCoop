@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const { mkdirSync, writeFileSync, readFileSync } = require('node:fs');
 const OUT = 'tools/out/film/';
-const [W, H, FPS] = [1920, 1080, 60];
+const [W, H, FPS] = [Number(process.env.FILM_W ?? 1920), Number(process.env.FILM_H ?? 1080), 60];
 mkdirSync(OUT, { recursive: true });
 const load = () => JSON.parse(readFileSync('tools/film/shots.json', 'utf8'));
 const resolve = (s) => {
@@ -34,14 +34,18 @@ const resolve = (s) => {
       for (const o of out) if (o.tick % 30 < 2 || o.ev.length) console.log(o.tick, o.bikes.map((k) => `${k.x},${k.y} ${k.a}° v${k.v}${k.air > 5 ? ` air${k.air}` : ''}${k.s === 'riding' ? '' : ' ' + k.s}`).join(' | '), o.ev.join(' '));
     }
   } else if (cmd === 'still') {
-    const s = resolve(load()[args[0]]);
-    await page.evaluate((x) => window.film.load(x), s);
+    // « still a,b,c 0.5 2 » : les mêmes instants de plusieurs prises
+    const times = args.slice(1).map(Number);
+    for (const id of args[0].split(',')) {
+    const s = resolve(load()[id]);
+    await page.evaluate((x) => window.film.load(x, 8), s);
     let n = 0;
-    for (const t of args.slice(1).map(Number)) {
+    for (const t of times) {
       const to = Math.round(t * FPS);
-      await page.evaluate((k) => { for (let i = 0; i < k; i++) window.film.frame(); }, to - n);
+      await page.evaluate((k) => window.film.skip(k), to - n);
       n = to;
-      await page.screenshot({ path: `${OUT}${args[0]}-${t}.jpg`, type: 'jpeg', quality: 88 });
+      await page.screenshot({ path: `${OUT}${id}-${t}.jpg`, type: 'jpeg', quality: 88 });
+    }
     }
   } else if (cmd === 'shoot') {
     for (const id of args) {
