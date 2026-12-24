@@ -378,7 +378,13 @@ export class Accessory {
       const k = clamp(((p.x - j.hip.x) * dx + (p.y - j.hip.y) * dy) / (dx * dx + dy * dy), 0, 0.86);
       const cx = p.x - (j.hip.x + dx * k), cy = p.y - (j.hip.y + dy * k);
       const d = Math.hypot(cx, cy) || 1e-6;
-      if (d < radius) {
+      // la cape repose sur le dos : un pan passé devant la poitrine est ramené de l'autre côté
+      const front = cx * dy - cy * dx > 0;
+      if (isCape && front && !f.crashed && d < 0.6) {
+        const l = Math.hypot(dx, dy) || 1;
+        p.x += -(dy / l) * radius - cx;
+        p.y += (dx / l) * radius - cy;
+      } else if (d < radius) {
         p.x += (cx / d) * (radius - d);
         p.y += (cy / d) * (radius - d);
       }

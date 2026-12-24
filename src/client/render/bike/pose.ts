@@ -1,7 +1,8 @@
 import { GEO } from '@shared/bikes';
 import type { BikeView, Pose } from '@shared/types';
 import type { Machine } from './machines';
-import { ANKLE, PALM, TORSO } from './suit';
+import { drawnRider, TORSO } from '@shared/riderpose';
+import type { RiderKit } from './suit';
 
 export interface V {
   x: number;
@@ -76,18 +77,10 @@ export function profile(top: Machine['top'], x: number): number {
     }
   return top[top.length - 1][1];
 }
-const softMax = (a: number, b: number, k: number): number => {
-  const h = clamp(0.5 + (0.5 * (a - b)) / k, 0, 1);
-  return mixv(b, a, h) + k * h * (1 - h);
-};
-
-/** bras tendus au maximum, puis étirement toléré quand le pilote se jette en arrière */
-const ARM = GEO.armUpper + GEO.armLower + PALM;
-const REACH = ARM * 1.2;
 /** décalage visuel de la jambe et du bras du côté opposé */
 const FAR = { x: 0.055, y: 0.014 };
-const NECK = { x: GEO.rider.head.x - GEO.rider.shoulder.x, y: GEO.rider.head.y - GEO.rider.shoulder.y };
-const REST = Math.atan2(GEO.rider.shoulder.y - GEO.rider.hip.y, GEO.rider.shoulder.x - GEO.rider.hip.x);
+const REST = drawnRider(0);
+const REST_NECK = Math.atan2(REST.head.y - REST.shoulder.y, REST.head.x - REST.shoulder.x);
 
 /** Geste de la main proche (0 = sur la poignée) : cible dans le repère du monde, relative à l'épaule. */
 export interface Gesture {
@@ -97,60 +90,32 @@ export interface Gesture {
 }
 
 /**
- * Pose de conduite. Hanche, épaule et tête suivent le corps physique tant que les bras le permettent :
- * penché très en arrière, la physique emmène la tête à plus d'un mètre du guidon ; le buste se
- * redresse alors juste assez pour que les mains restent sur les poignées.
+ * Pose de conduite. Hanche, épaule et tête viennent de drawnRider, que la simulation utilise pour ses collisions :
+ * seuls s'y ajoutent quelques centimètres de souplesse (bob) dans les chocs et la respiration.
  */
-export function ride(j: Joints, b: BikeView, m: Machine, bob: V, g: Gesture): void {
-  const R = GEO.rider;
+export function ride(j: Joints, b: BikeView, kit: RiderKit, bob: V, g: Gesture): void {
   const a = wrap(b.rider.a - b.chassis.a);
   const P = GEO.pegs, B = GEO.bars;
-  const at = (p: { x: number; y: number }): V => {
-    const r = rot(p.x, p.y, a);
-    return { x: P.x + r.x, y: P.y + r.y };
-  };
-  const hipP = at(R.hip), shP = at(R.shoulder), headP = at(R.head);
-  const hip = { x: Math.max(hipP.x, -0.66), y: hipP.y };
-  // plus on recule, plus le bassin peut s'enfoncer : les fesses passent derrière la selle
-  hip.y = softMax(hip.y, profile(m.top, hip.x) + mixv(0.105, 0.0, clamp((-hip.x - 0.32) / 0.3, 0, 1)), 0.05);
-  hip.x += bob.x * 0.4;
-  hip.y += bob.y * 0.5;
-
-  const sx = shP.x + (hip.x - hipP.x) * 0.5 - hip.x, sy = shP.y + (hip.y - hipP.y) * 0.6 - hip.y;
-  const sl = Math.hypot(sx, sy) || 1;
-  let sh = { x: hip.x + (sx / sl) * TORSO, y: hip.y + (sy / sl) * TORSO };
-  if (Math.hypot(sh.x - B.x, sh.y - B.y) > REACH) {
-    // intersection du cercle « longueur du buste » et du cercle « portée des bras », côté haut
-    const s: V = v();
-    twoBone(hip, B, TORSO, REACH, 1, s);
-    sh = s;
-  }
-  sh.x += bob.x;
-  sh.y += bob.y;
-  const turn = Math.atan2(sh.y - hip.y, sh.x - hip.x) - REST;
-  const n = rot(NECK.x, NECK.y, turn * 0.85);
-  const head = { x: sh.x + n.x + bob.x, y: sh.y + n.y + bob.y };
-  // le cou s'étire vers la vraie tête physique, celle qui cogne les obstacles
-  const ex = headP.x - head.x, ey = headP.y - head.y;
-  const el = Math.hypot(ex, ey) || 1;
-  const ek = Math.min(el, 0.075) / el;
-  head.x += ex * ek;
-  head.y += ey * ek;
-
   const C = b.chassis;
+  const pose = drawnRider(a);
+  const at = (p: V, k: number): V => {
+    const r = rot(p.x, p.y, a);
+    return { x: P.x + r.x + bob.x * k, y: P.y + r.y + bob.y * k };
+  };
+  const hip = at(pose.hip, 0.55), sh = at(pose.shoulder, 0.8), head = at(pose.head, 0.65);
   toWorld(C, hip.x, hip.y, j.hip);
   toWorld(C, sh.x, sh.y, j.shoulder);
-  const hump = 0.05 + 0.05 * clamp(-a, 0, 1) + 0.03 * clamp(a, 0, 1);
+  const hump = 0.035 + 0.03 * clamp(-a, 0, 1);
   toWorld(C, (hip.x + sh.x) / 2 - ((sh.y - hip.y) / TORSO) * hump, (hip.y + sh.y) / 2 + ((sh.x - hip.x) / TORSO) * hump, j.back);
   const h = toWorld(C, head.x, head.y);
   j.head.x = h.x;
   j.head.y = h.y;
   // la tête cherche l'horizon, dans la limite de ce qu'un cou supporte
-  const body = C.a + turn * 0.8;
+  const body = C.a + (Math.atan2(head.y - sh.y, head.x - sh.x) - REST_NECK) * 0.8;
   j.head.a = body + clamp(wrap(C.a * 0.45 - body), -0.42, 0.42);
 
   j.foot = a * (a < 0 ? 0.55 : 0.3);
-  const ankle = rot(ANKLE.x, ANKLE.y, j.foot);
+  const ankle = rot(kit.ankle.x, kit.ankle.y, j.foot);
   toWorld(C, P.x + ankle.x, P.y + ankle.y, j.ankle);
   j.foot += C.a;
   toWorld(C, B.x, B.y, j.hand);
@@ -158,7 +123,7 @@ export function ride(j: Joints, b: BikeView, m: Machine, bob: V, g: Gesture): vo
     j.hand.x = mixv(j.hand.x, j.shoulder.x + g.x, g.k);
     j.hand.y = mixv(j.hand.y, j.shoulder.y + g.y, g.k);
   }
-  twoBone(j.shoulder, j.hand, GEO.armUpper, GEO.armLower + PALM, -1, j.elbow);
+  twoBone(j.shoulder, j.hand, GEO.armUpper, GEO.armLower + kit.palm, -1, j.elbow);
   twoBone(j.hip, j.ankle, GEO.thigh, GEO.shin, 1, j.knee);
 
   // côté opposé : mêmes angles vus d'un peu plus loin
@@ -167,7 +132,7 @@ export function ride(j: Joints, b: BikeView, m: Machine, bob: V, g: Gesture): vo
   j.farAnkle.x = j.ankle.x + f.x;
   j.farAnkle.y = j.ankle.y + f.y;
   j.farFoot = j.foot;
-  twoBone({ x: j.shoulder.x + f.x * 0.7, y: j.shoulder.y + f.y }, j.farHand, GEO.armUpper, GEO.armLower + PALM, -1, j.farElbow);
+  twoBone({ x: j.shoulder.x + f.x * 0.7, y: j.shoulder.y + f.y }, j.farHand, GEO.armUpper, GEO.armLower + kit.palm, -1, j.farElbow);
   twoBone({ x: j.hip.x + f.x, y: j.hip.y + f.y }, j.farAnkle, GEO.thigh, GEO.shin, 1, j.farKnee);
 }
 
@@ -186,7 +151,7 @@ const reach = (from: V, a: number, len: number, out: V): V => {
 };
 
 /** Pose de chute : les six corps physiques (RAGDOLL_PARTS), plus un second bras et une seconde jambe suggérés. */
-export function tumble(j: Joints, parts: readonly Pose[], far: Limp, dt: number, t: number): void {
+export function tumble(j: Joints, parts: readonly Pose[], kit: RiderKit, far: Limp, dt: number, t: number): void {
   const [torso, head, armU, armL, thigh, shin] = parts;
   const U = GEO.armUpper, F = GEO.armLower, T = GEO.thigh, S = GEO.shin;
   toWorld(torso, 0, -0.275, j.hip);
@@ -196,7 +161,7 @@ export function tumble(j: Joints, parts: readonly Pose[], far: Limp, dt: number,
   j.head.y = head.y;
   j.head.a = head.a;
   toWorld(armU, 0, -U / 2, j.elbow);
-  toWorld(armL, 0, -F / 2 - PALM, j.hand);
+  toWorld(armL, 0, -F / 2 - kit.palm, j.hand);
   toWorld(thigh, 0, -T / 2, j.knee);
   toWorld(shin, 0, -S / 2, j.ankle);
   j.foot = shin.a - 0.45 + Math.sin(t * 7) * 0.12;
@@ -208,7 +173,7 @@ export function tumble(j: Joints, parts: readonly Pose[], far: Limp, dt: number,
   far.thigh = lag(far.thigh, thigh.a - 0.6 + Math.sin(t * 6) * 0.2);
   far.shin = lag(far.shin, far.thigh - 0.7 + Math.sin(t * 8 + 2) * 0.25);
   reach(j.shoulder, far.arm, U, j.farElbow);
-  reach(j.farElbow, far.fore, F + PALM, j.farHand);
+  reach(j.farElbow, far.fore, F + kit.palm, j.farHand);
   reach(j.hip, far.thigh, T, j.farKnee);
   reach(j.farKnee, far.shin, S, j.farAnkle);
   j.farFoot = far.shin - 0.3;

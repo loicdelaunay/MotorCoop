@@ -2,6 +2,7 @@
  * Transforme les sorties brutes (tools/out/raw) en fichiers du jeu (public/assets + manifest.json).
  *   node tools/assets/process.mjs          tout
  *   node tools/assets/process.mjs sheet    planche-contact des variantes dans tools/out/sheet-*.png
+ *   node tools/assets/process.mjs only bike pilot    seulement ces dossiers ; le reste du manifeste est conservé
  * Le choix des variantes est dans tools/assets/picks.json : { "obj/crate": 1, "bike/puce-body": null (= rejetée) }.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { mkdir, writeFile, readdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 import { IMAGES } from './catalog.mjs';
+import { PIECES } from './pieces.mjs';
 
 const RAW = new URL('../out/raw/', import.meta.url).pathname;
 const OUT = new URL('../../public/assets/', import.meta.url).pathname;
@@ -106,17 +108,19 @@ if (mode === 'sheet') {
   process.exit(0);
 }
 
-const manifest = { images: {}, music: {} };
+const only = mode === 'only' ? process.argv.slice(3) : null;
+const manifest = only ? JSON.parse(readFileSync(OUT + 'manifest.json', 'utf8')) : { images: {}, music: {} };
 for (const it of IMAGES) {
   const key = `${it.dir}/${it.name}`;
+  if (only && !only.includes(it.dir)) continue;
   if (picks[key] === null) continue;
   const file = find(it, picks[key] ?? 0) ?? find(it, 1 - (picks[key] ?? 0));
   if (!file) { console.log('manquante', key); continue; }
   await mkdir(OUT + it.dir, { recursive: true });
-  const max = BIG[key] ?? SIZE[it.dir];
+  const side = BIG[key] ?? SIZE[it.dir];
   let p = await load(file);
   const meta = {};
-  const save = async (q, box, suffix, quality) => {
+  const save = async (q, box, suffix, quality, max = side) => {
     let s = img(q);
     if (box) s = s.extract(box);
     const buf = await s.toBuffer({ resolveWithObject: true }).then(({ data, info }) =>
@@ -125,7 +129,15 @@ for (const it of IMAGES) {
     return buf.info;
   };
   let info;
-  if (it.tile) {
+  if (PIECES[key]) {
+    // planche composée : ni recadrée ni réduite, ses pièces sont repérées en pixels par le jeu
+    p = await PIECES[key]((v, from = key) => load(find(IMAGES.find((o) => `${o.dir}/${o.name}` === from), v)));
+    const paint = splitPaint(p);
+    clean(p);
+    info = await save(p, null, '', 88, 2048);
+    await save(paint, null, '.paint', 88, 2048);
+    meta.paint = true;
+  } else if (it.tile) {
     p = seamless(p);
     info = await save(p, null, '', 78);
     meta.tile = true;
@@ -148,7 +160,7 @@ for (const it of IMAGES) {
 
 // ── Musiques : silences coupés, niveau homogène (-16 LUFS), 128 kb/s ──
 await mkdir(OUT + 'music', { recursive: true });
-const raws = existsSync(RAW) ? await readdir(RAW) : [];
+const raws = existsSync(RAW) && !only ? await readdir(RAW) : [];
 for (const f of raws.filter((n) => /^music-[a-z]+-\d+\.mp3$/.test(n))) {
   const [, name, v] = f.match(/^music-([a-z]+)-(\d+)\.mp3$/);
   if (name === 'clip' || Number(v) !== (picks[`music/${name}`] ?? 0)) continue;

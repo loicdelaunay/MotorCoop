@@ -15,7 +15,14 @@ export interface Pipes {
   stack: { x: number; y: number };
 }
 const HEADER = 0x8d8378;
-const STACK_H = 0.56;
+export const STACK_H = 0.56;
+/** Bout du collecteur auquel se branche un silencieux : position, direction, longueur du pot d'origine. */
+export interface Outlet {
+  x: number;
+  y: number;
+  a: number;
+  len: number;
+}
 
 /** Bout du pot et direction du souffle : la flamme, la fumée et les particules du monde en partent. */
 export function exhaustTip(kind: ExhaustId, p: Pipes): { x: number; y: number; a: number } {
@@ -108,15 +115,18 @@ export function drawExhaust(c: Ctx, kind: ExhaustId, p: Pipes, bike: BikeId, fro
         metal(c, rect(len * 0.3, -0.033, 0.014, 0.066, 0.004), 0x767e83);
         mouth(c, len * 1.1, 0.034);
       }, 1, -1);
-  } else if (kind === 'horn') at(c, p.hanger.x, p.hanger.y, p.a, () => foghorn(c, 0.62 * p.size ** 0.4), 1, -1);
+  } else if (kind === 'horn') at(c, p.hanger.x, p.hanger.y, p.a, () => drawFoghorn(c, 0.62 * p.size ** 0.4), 1, -1);
   else at(c, p.hanger.x, p.hanger.y, p.a, () => can(c, bike, len, bike === 'mule' ? 0.085 : bike === 'mistral' ? 0.105 : 0.082), 1, -1);
 }
 
 /** Cheminée de camion : tube chromé, manchon perforé, traces de suie. Le clapet est une pièce animée à part. */
 function chimney(c: Ctx, p: Pipes, w: number): void {
   const { x, y } = p.stack;
-  const r = 0.04;
   tube(c, line([[p.hanger.x, p.hanger.y], [x + 0.16, y - 0.08], [x + 0.01, y - 0.06], [x, y + 0.06]], 0.1), w * 1.15, 0x9aa3a8);
+  drawChimney(c, x, y);
+}
+function drawChimney(c: Ctx, x: number, y: number): void {
+  const r = 0.04;
   const top = y + STACK_H;
   metal(c, shape([[x - r, y], [x + r, y], [x + r * 0.94 - 0.01, top - 0.09], [x + r * 0.9 - 0.035, top], [x - r * 0.9 - 0.05, top], [x - r * 1.02 - 0.01, top - 0.09]], 0.03), CHROME, { a: 0, shine: 1 });
   const sleeve = shape([[x - r * 1.3, y + 0.05], [x + r * 1.3, y + 0.05], [x + r * 1.25, y + 0.33], [x - r * 1.35, y + 0.33]], 0.02);
@@ -143,7 +153,7 @@ export function drawFlap(c: Ctx): void {
 }
 
 /** Pavillon de corne de brume en laiton cabossé. */
-function foghorn(c: Ctx, len: number): void {
+function drawFoghorn(c: Ctx, len: number): void {
   const r = 0.105;
   const s = shape([
     [-0.03, -0.017], [len * 0.4, -0.024], [len * 0.72, -0.045], [len * 0.92, -r * 0.8], [len, -r, 0.006], [len, r, 0.006], [len * 0.92, r * 0.8], [len * 0.72, 0.045], [len * 0.4, 0.024], [-0.03, 0.017],

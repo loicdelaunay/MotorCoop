@@ -1,19 +1,22 @@
 // La CSP du serveur interdit new Function(), dont PixiJS se sert par défaut : cette variante s'en passe.
 import 'pixi.js/unsafe-eval';
-import { ColorMatrixFilter, Container, Texture, type Sprite } from 'pixi.js';
+import { ColorMatrixFilter, Container, type Sprite } from 'pixi.js';
 import { BIKES, GEO } from '@shared/bikes';
 import { PAINTS, type FaceSet, type PlayerLook } from '@shared/cosmetics';
 import type { BikeView } from '@shared/types';
 import { Accessory, addAccessory, Spring } from './bike/accessories';
 import { acquire, Atlas, release, setPart, sprite, stretch, type Part, type Parts } from './bike/atlas';
-import { drawFlap, exhaustTip } from './bike/exhausts';
-import { freeFace, Head, loadFace, type FaceTextures, type Mood } from './bike/head';
-import { addHelmet } from './bike/helmets';
-import { addMachine, armLength, FORK_DIR, GAITER, MACHINES, onFork, RAKE, type Machine } from './bike/machines';
+import { blankFace, Head, loadFace, type FacePhotos, type Mood } from './bike/head';
+import { addHelmet, FACE_FIT } from './bike/helmets';
+import { addHelmetArt, artFit } from './bike/helmets-art';
+import { accentOf, addMachineArt, ART_MACHINES } from './bike/machine-art';
+import { addMachine, armLength, FORK_DIR, MACHINES, onFork, RAKE, type Machine } from './bike/machines';
 import { angleOf, clamp, makeJoints, ride, toLocal, toWorld, tumble, wrap, type Gesture, type Limp, type V } from './bike/pose';
 import { Ribbon } from './bike/ribbon';
-import { addSuit, PALM, TORSO } from './bike/suit';
-import { addWheels, CHAIN, FRONT_SPROCKET, LINK, REAR_SPROCKET } from './bike/wheels';
+import { artKey, loadArt, type Art } from './bike/sheets';
+import { addSuit, DRAWN_KIT, TORSO, type RiderKit } from './bike/suit';
+import { addSuitArt, ART_KIT } from './bike/suit-art';
+import { addWheels, addWheelsArt, CHAIN, FRONT_SPROCKET, LINK, REAR_SPROCKET } from './bike/wheels';
 import { builtinFace } from './faces';
 
 /** Point lumineux ou sortie d'échappement, en mètres dans le monde ; a = direction en radians. */
@@ -43,6 +46,7 @@ const TORSO_POINTS = 10;
 interface Rig {
   key: [string, string];
   m: Machine;
+  kit: RiderKit;
   look: PlayerLook;
   bike: Parts;
   rider: Parts;
@@ -55,7 +59,9 @@ interface Rig {
   machine: Container;
   shell: Container;
   body: Container;
-  nearLimbs: Container;
+  /** jambe et bras du côté visible : la jambe passe sous le blouson peint, le bras toujours devant */
+  nearLeg: Container;
+  nearArm: Container;
 }
 
 /** Dessin complet d'une moto et de son pilote, partagé entre le jeu et le garage. */
@@ -63,7 +69,8 @@ export class BikeSprite {
   readonly view = new Container();
   private rig!: Rig;
   private head!: Head;
-  private face!: FaceTextures;
+  private face!: FacePhotos;
+  private art!: Art;
   private custom: FaceSet | null;
   /** visage actuellement chargé : objet webcam ou numéro du visage dessiné */
   private faceKey: FaceSet | number = -1;
@@ -99,8 +106,9 @@ export class BikeSprite {
   static async create(look: PlayerLook, face: FaceSet | null, opts: BikeSpriteOptions = {}): Promise<BikeSprite> {
     const b = new BikeSprite(look, face, opts.ppm ?? 320);
     b.faceKey = b.wantedFace();
-    const [tex] = await Promise.all([b.loadFace(), stencil()]);
-    b.face = tex;
+    const [photos, art] = await Promise.all([b.loadFace(), loadArt(look), stencil()]);
+    b.face = photos;
+    b.art = art;
     b.assemble();
     return b;
   }
@@ -108,11 +116,11 @@ export class BikeSprite {
   private wantedFace(): FaceSet | number {
     return this.custom ?? Math.max(0, this.look.face);
   }
-  private async loadFace(): Promise<FaceTextures> {
+  private async loadFace(): Promise<FacePhotos> {
     const w = this.wantedFace();
-    const tex = await loadFace(typeof w === 'number' ? await builtinFace(w) : w);
+    const face = await loadFace(typeof w === 'number' ? await builtinFace(w) : w);
     // photo abîmée reçue du réseau : le pilote garde une tête, dessinée
-    return tex ?? (await loadFace(await builtinFace(0))) ?? { neutral: Texture.EMPTY, effort: Texture.EMPTY, scream: Texture.EMPTY };
+    return face ?? (await loadFace(await builtinFace(0))) ?? blankFace();
   }
 
   /** Change la moto et la tenue. */
@@ -133,21 +141,17 @@ export class BikeSprite {
     if (this.dead) return;
     const v = ++this.version;
     const key = this.wantedFace();
-    const tex = key !== this.faceKey ? await this.loadFace() : null;
-    if (this.dead || v !== this.version) {
-      if (tex) freeFace(tex);
-      return;
-    }
-    const old = this.face;
-    if (tex) {
-      this.face = tex;
+    const [face, art] = await Promise.all([key !== this.faceKey ? this.loadFace() : null, loadArt(this.look)]);
+    if (this.dead || v !== this.version) return;
+    if (face) {
+      this.face = face;
       this.faceKey = key;
     }
-    if (looksDiffer(this.rig.look, this.look)) {
+    if (looksDiffer(this.rig.look, this.look) || artKey(art) !== artKey(this.art)) {
+      this.art = art;
       this.disassemble();
       this.assemble();
-    } else if (tex) this.head.setFace(tex);
-    if (tex) freeFace(old);
+    } else if (face) this.head.setFace(face);
   }
 
   /** Fantôme : même moto, bleutée et translucide d'un seul bloc (les pièces ne transparaissent pas entre elles). */
@@ -177,8 +181,11 @@ export class BikeSprite {
   setYaw(a: number): void {
     const s = Math.sin(a);
     const r = this.rig;
-    r.farLimbs.x = -0.17 * s;
-    r.nearLimbs.x = 0.15 * s;
+    // les membres peints se recouvrent aux articulations : on les écarte moins, sinon l'épaule se déboîte
+    const k = r.kit.art ? 0.45 : 1;
+    r.farLimbs.x = -0.17 * k * s;
+    r.nearLeg.x = 0.15 * k * s;
+    r.nearArm.x = 0.15 * k * s;
     this.yaw = s;
   }
   private yaw = 0;
@@ -191,67 +198,78 @@ export class BikeSprite {
   // ───────────────────────── montage ─────────────────────────
   private assemble(): void {
     const l = this.look;
-    const { ppm } = this;
+    const { ppm, art } = this;
     const hex = (i: number) => PAINTS[i].hex;
-    const accent = hex(l.accent) === hex(l.paint) ? 0xe6dfcf : hex(l.accent);
-    const kb = ['moto', ppm, l.bike, l.paint, l.accent, l.wheels, l.exhaust, l.decal, l.decal === 'number' ? l.number : ''].join('|');
+    const has = artKey(art);
+    const kb = ['moto', ppm, has, l.bike, l.paint, l.accent, l.wheels, l.exhaust, l.decal, l.decal === 'number' ? l.number : ''].join('|');
     const bike = acquire(kb, () => {
       const a = new Atlas(ppm);
-      addMachine(a, l);
-      addWheels(a, l.bike, l.wheels, accent);
-      if (l.exhaust === 'stack') a.add('flap', [-0.02, -0.02, 0.11, 0.03], drawFlap);
+      if (art.body) addMachineArt(a, l, art.body);
+      else addMachine(a, l);
+      if (art.wheel) addWheelsArt(a, art.wheel, l.wheels, accentOf(l));
+      else addWheels(a, l.bike, l.wheels, accentOf(l));
       return a.build();
     });
-    const kr = ['pilote', ppm, l.suit, l.suitAccent, l.helmet, l.accessory, l.paint].join('|');
+    const kr = ['pilote', ppm, has, l.suit, l.suitAccent, l.helmet, l.accessory, l.paint].join('|');
     const rider = acquire(kr, () => {
       const a = new Atlas(ppm);
-      addSuit(a, hex(l.suit), hex(l.suitAccent));
-      addHelmet(a, l.helmet, hex(l.suit), hex(l.suitAccent));
+      if (art.pilot) addSuitArt(a, art.pilot, hex(l.suit), hex(l.suitAccent));
+      else addSuit(a, hex(l.suit), hex(l.suitAccent));
+      if (art.helmet) addHelmetArt(a, l.helmet, art.helmet, hex(l.suit), hex(l.suitAccent));
+      else addHelmet(a, l.helmet, hex(l.suit), hex(l.suitAccent));
       addAccessory(a, l.accessory, hex(l.suitAccent), hex(l.paint));
       return a.build();
     });
 
     const s: Record<string, Sprite> = {};
-    const from = (parts: Parts) => (to: Container, name: string, part = name): Sprite => {
+    /** Pose une pièce si le jeu d'images la contient ; les autres n'existent que dans l'un des deux dessins. */
+    const from = (parts: Parts) => (to: Container, name: string, part = name): Sprite | null => {
+      if (!parts[part]) return null;
       const x = (s[name] = sprite(parts[part]));
       to.addChild(x);
       return x;
     };
     const B = from(bike), R = from(rider);
-    const farLimbs = new Container(), machine = new Container(), shell = new Container(), body = new Container(), nearLimbs = new Container();
-    const m = MACHINES[l.bike];
+    const layer = () => new Container();
+    const farLimbs = layer(), machine = layer(), shell = layer(), body = layer(), nearLeg = layer(), nearArm = layer();
+    const m = (art.body ? ART_MACHINES : MACHINES)[l.bike];
+    const kit = art.pilot ? ART_KIT : DRAWN_KIT;
 
-    for (const n of ['farArmUpper', 'farArmLower', 'farHand', 'farThigh', 'farShin', 'farFoot'])
-      R(farLimbs, n, { farArmUpper: 'armUpper', farArmLower: 'armLower', farHand: 'fist', farThigh: 'thigh', farShin: 'shin', farFoot: 'foot' }[n]).tint = FAR_TINT;
+    const far = (names: [string, string][]) => names.forEach(([n, part]) => (R(farLimbs, n, part)!.tint = FAR_TINT));
+    if (kit.art) far([['farHand', 'fist'], ['farArmLower', 'armLower'], ['farArmUpper', 'armUpper'], ['farThigh', 'thigh'], ['farFoot', 'foot'], ['farShin', 'shin']]);
+    else far([['farArmUpper', 'armUpper'], ['farArmLower', 'armLower'], ['farHand', 'fist'], ['farThigh', 'thigh'], ['farShin', 'shin'], ['farFoot', 'foot']]);
 
     // roues, transmission, suspension : repère châssis
     for (const n of ['forkUp', 'forkLow'] as const) {
       const f = B(shell, n === 'forkUp' ? 'farForkUp' : 'farForkLow', n);
-      f.tint = 0x59626c;
+      if (f) f.tint = 0x59626c;
     }
     for (const w of ['R', 'F']) {
-      B(machine, `blur${w}`);
-      B(machine, `wheel${w}`);
+      // la même image de roue sert deux fois ; les roues dessinées, elles, diffèrent
+      const own = (n: string) => (bike[`${n}${w}`] ? `${n}${w}` : `${n}R`);
+      B(machine, `blur${w}`, own('blur'));
+      B(machine, `wheel${w}`, own('wheel'));
       B(machine, `shade${w}`, 'wheelShade');
-      if (l.wheels === 'neon') B(machine, `neon${w}`, 'neon').blendMode = 'add';
+      const neon = B(machine, `neon${w}`, 'neon');
+      if (neon) neon.blendMode = 'add';
     }
     B(machine, 'arm');
     const chains: [Ribbon, Ribbon] = [new Ribbon(bike.chain.texture, 5), new Ribbon(bike.chain.texture, 5)];
     machine.addChild(chains[0].mesh, chains[1].mesh);
     B(machine, 'sprocket');
     if (!m.shock.front) for (const n of ['spring', 'damper']) B(machine, n);
-    if (m.fork.usd) for (const n of ['forkLow', 'forkUp']) B(machine, n);
-    else for (const n of ['forkUp', 'forkLow']) B(machine, n);
-    if (m.fork.gaiter) B(machine, 'gaiter');
+    for (const n of m.fork.usd ? ['forkLow', 'forkUp'] : ['forkUp', 'forkLow']) B(machine, n);
+    B(machine, 'fender');
+    B(machine, 'gaiter');
     B(body, 'body');
-    if (l.exhaust === 'stack') B(body, 'flap');
+    B(body, 'flap');
     machine.addChild(body);
     if (m.shock.front) for (const n of ['spring', 'damper']) B(machine, n);
-    const flame = B(machine, 'flame');
+    const flame = B(machine, 'flame')!;
     flame.blendMode = 'add';
     flame.visible = false;
     for (const [n, tint] of [['headFlare', 0xffe0a0], ['tailFlare', 0xff3a20]] as const) {
-      const f = B(machine, n, 'flare');
+      const f = B(machine, n, 'flare')!;
       f.tint = tint;
       f.blendMode = 'add';
     }
@@ -259,19 +277,26 @@ export class BikeSprite {
     const accessory = new Accessory(l.accessory, rider);
     machine.addChild(accessory.mounted);
     const torso = new Ribbon(rider.torso.texture, TORSO_POINTS, 2, 'y');
-    const trunk = new Container();
-    R(trunk, 'neck');
-    trunk.addChild(torso.mesh);
-    this.head = new Head(rider, l.helmet, this.face);
+    const trunk = layer();
+    this.head = new Head(rider, art.helmet ? artFit(l.helmet) : FACE_FIT[l.helmet], this.face);
 
-    R(nearLimbs, 'hipShade', 'shadow').alpha = 0.75;
-    for (const n of ['thigh', 'foot', 'shin', 'knee']) R(nearLimbs, n);
-    R(nearLimbs, 'armShade', 'shadow').alpha = 0.6;
-    for (const n of ['armUpper', 'armLower']) R(nearLimbs, n);
-    R(nearLimbs, 'hand', 'fist');
-
-    this.view.addChild(farLimbs, shell, machine, accessory.behind, trunk, this.head.view, accessory.over, nearLimbs);
-    this.rig = { key: [kb, kr], m, look: l, bike, rider, s, chains, torso, accessory, farLimbs, machine, shell, body, nearLimbs };
+    R(nearLeg, 'hipShade', 'shadow')!.alpha = kit.art ? 0.5 : 0.75;
+    for (const n of kit.art ? ['thigh', 'foot', 'shin'] : ['thigh', 'foot', 'shin', 'knee']) R(nearLeg, n);
+    R(nearArm, 'armShade', 'shadow')!.alpha = 0.6;
+    if (kit.art) {
+      R(nearArm, 'hand', 'fist');
+      for (const n of ['armLower', 'armUpper']) R(nearArm, n);
+      trunk.addChild(torso.mesh);
+      R(trunk, 'neck');
+      this.view.addChild(farLimbs, shell, machine, nearLeg, accessory.behind, trunk, this.head.view, accessory.over, nearArm);
+    } else {
+      for (const n of ['armUpper', 'armLower']) R(nearArm, n);
+      R(nearArm, 'hand', 'fist');
+      R(trunk, 'neck');
+      trunk.addChild(torso.mesh);
+      this.view.addChild(farLimbs, shell, machine, accessory.behind, trunk, this.head.view, accessory.over, nearLeg, nearArm);
+    }
+    this.rig = { key: [kb, kr], m, kit, look: l, bike, rider, s, chains, torso, accessory, farLimbs, machine, shell, body, nearLeg, nearArm };
     if (this.yaw) this.setYaw(Math.asin(this.yaw));
   }
 
@@ -367,17 +392,25 @@ export class BikeSprite {
     // ── fourche : la partie basse suit la roue, la haute reste au cadre ──
     const squeeze = (front.x - GEO.front.x) * FORK_DIR.x + (front.y - GEO.front.y) * FORK_DIR.y;
     const clampAt = onFork(m.fork.clamp);
-    for (const [low, up, ox] of [['forkLow', 'forkUp', 0], ['farForkLow', 'farForkUp', 0.034]] as const) {
+    // sur les corps peints, l'autre jambe de fourche se voit à gauche
+    const side = this.art.body ? -0.03 : 0.034;
+    for (const [low, up, ox] of [['forkLow', 'forkUp', 0], ['farForkLow', 'farForkUp', side]] as const) {
       const shift = ox ? ox - 0.1 * this.yaw : 0;
       s[low].position.set(front.x + shift, front.y);
       s[low].rotation = RAKE;
+      // fourche inversée peinte : le fourreau fait partie du corps
+      if (!s[up]) continue;
       s[up].position.set(clampAt[0] + shift, clampAt[1]);
       s[up].rotation = RAKE;
+    }
+    if (s.fender) {
+      s.fender.position.set(front.x, front.y);
+      s.fender.rotation = RAKE;
     }
     if (m.fork.gaiter) {
       s.gaiter.position.set(clampAt[0], clampAt[1]);
       s.gaiter.rotation = RAKE;
-      stretch(s.gaiter, parts.gaiter, 1, Math.max(0.12, m.fork.clamp - m.fork.low - squeeze) / GAITER);
+      stretch(s.gaiter, parts.gaiter, 1, Math.max(m.fork.gaiter * 0.3, m.fork.clamp - m.fork.low - squeeze) / m.fork.gaiter);
     }
 
     // ── moteur : gros battement au ralenti, vibration fine dans les tours ──
@@ -388,7 +421,7 @@ export class BikeSprite {
     body.rotation = Math.sin(e + 0.6) * amp * 0.55;
 
     // ── échappement : flamme au rupteur, pétarade quand on coupe les gaz ──
-    const tip = exhaustTip(look.exhaust, m.pipes);
+    const tip = m.tip(look.exhaust);
     const cut = b.throttle > 0.9 && wheelSpeed > spec.topSpeed * (b.airTicks > 4 ? 0.8 : 0.92);
     if (alive && hadThrottle > 0.7 && b.throttle < 0.15 && this.rpm > 0.62) this.pop = 0.16;
     this.pop = Math.max(0, this.pop - dt);
@@ -448,16 +481,16 @@ export class BikeSprite {
   }
 
   private animateRider(b: BikeView, dt: number, bump: number): void {
-    const { s, m, rider: parts, accessory, torso } = this.rig;
+    const { s, m, kit, rider: parts, accessory, torso } = this.rig;
     const { j, far, gesture: g } = this;
     const crashed = b.status === 'crashed' && b.ragdoll.length >= 6;
     const waving = this.gesticulate(b, dt);
-    if (crashed) tumble(j, b.ragdoll, far, dt, this.t);
+    if (crashed) tumble(j, b.ragdoll, kit, far, dt, this.t);
     else {
       this.bob.x = this.bobX.x;
       this.bob.y = this.bobY.x + Math.sin(this.t * 1.9) * 0.0035;
       if (b.emote === 7 && b.emoteT > 0) this.bob.y += Math.abs(Math.sin(this.t * 15)) * 0.022;
-      ride(j, b, m, this.bob, g);
+      ride(j, b, kit, this.bob, g);
       far.arm = angleOf(j.shoulder, j.farElbow);
       far.fore = angleOf(j.farElbow, j.farHand);
       far.thigh = angleOf(j.hip, j.farKnee);
@@ -497,7 +530,7 @@ export class BikeSprite {
       stretch(x, part, 1, Math.hypot(to.x - a.x, to.y - a.y) / len);
     };
     const arm = (pre: string, sh: V, el: V, hand: V, open: boolean): void => {
-      const k = GEO.armLower / (GEO.armLower + PALM);
+      const k = GEO.armLower / (GEO.armLower + kit.palm);
       const wrist = { x: el.x + (hand.x - el.x) * k, y: el.y + (hand.y - el.y) * k };
       limb(pre ? `${pre}ArmUpper` : 'armUpper', parts.armUpper, sh, el, GEO.armUpper);
       limb(pre ? `${pre}ArmLower` : 'armLower', parts.armLower, el, wrist, GEO.armLower);
@@ -514,10 +547,12 @@ export class BikeSprite {
       f.rotation = foot;
     };
     leg('', j.hip, j.knee, j.ankle, j.foot);
-    s.knee.position.set(j.knee.x, j.knee.y);
-    // la genouillère suit la bissectrice du genou
-    const at = angleOf(j.hip, j.knee), as = angleOf(j.knee, j.ankle);
-    s.knee.rotation = as + wrap(at - as) * 0.42;
+    if (s.knee) {
+      s.knee.position.set(j.knee.x, j.knee.y);
+      // la genouillère suit la bissectrice du genou
+      const at = angleOf(j.hip, j.knee), as = angleOf(j.knee, j.ankle);
+      s.knee.rotation = as + wrap(at - as) * 0.42;
+    }
     arm('', j.shoulder, j.elbow, j.hand, crashed || waving);
     const off = crashed ? 0 : 0.055;
     const c = Math.cos(b.chassis.a) * off, sn = Math.sin(b.chassis.a) * off;
@@ -528,7 +563,9 @@ export class BikeSprite {
 
     // ── cou et tête ──
     s.neck.position.set(j.shoulder.x, j.shoulder.y);
-    s.neck.rotation = angleOf(j.shoulder, j.head) + Math.PI;
+    // la minerve peinte est déjà inclinée comme dans la position d'attaque
+    s.neck.rotation = angleOf(j.shoulder, j.head) + (kit.art ? Math.PI + 0.52 : Math.PI);
+    s.neck.visible = !kit.art || this.rig.look.helmet !== 'diver';
     this.head.update(b, dt, this.t, this.mood);
     const k = this.head.bounce;
     this.head.view.position.set(j.head.x, j.head.y - k * 0.05);
@@ -567,20 +604,22 @@ export class BikeSprite {
     this.dead = true;
     this.setGhost(false);
     this.disassemble();
-    freeFace(this.face);
     this.view.destroy({ children: true });
   }
 }
 
-/** Cible de la main par rapport à l'épaule (m), amplitude du mouvement, main ouverte ou poing. Indices d'EMOTES, 8 = victoire. */
+/**
+ * Cible de la main par rapport à l'épaule (m), amplitude du mouvement, main ouverte ou poing. Indices d'EMOTES,
+ * 8 = victoire. Les gestes restent devant le casque : seul « oups » cache le visage, exprès.
+ */
 const GESTURES: Record<number, { x: number; y: number; wx: number; wy: number; open: boolean } | undefined> = {
-  2: { x: 0.36, y: 0.32, wx: 0, wy: 0.02, open: true },
-  3: { x: 0.52, y: 0.16, wx: 0.07, wy: 0.03, open: true },
-  4: { x: 0.36, y: 0.5, wx: 0.13, wy: 0.02, open: true },
-  5: { x: 0.42, y: 0.26, wx: 0, wy: 0.025, open: false },
+  2: { x: 0.6, y: 0.14, wx: 0, wy: 0.02, open: true },
+  3: { x: 0.56, y: 0.1, wx: 0.07, wy: 0.03, open: true },
+  4: { x: 0.52, y: 0.42, wx: 0.09, wy: 0.02, open: true },
+  5: { x: 0.58, y: 0.2, wx: 0, wy: 0.025, open: false },
   6: { x: 0.16, y: 0.47, wx: 0.012, wy: 0, open: true },
   7: { x: 0.2, y: -0.3, wx: 0.02, wy: 0.03, open: true },
-  8: { x: 0.42, y: 0.42, wx: 0.02, wy: 0.07, open: false },
+  8: { x: 0.52, y: 0.4, wx: 0.02, wy: 0.06, open: false },
 };
 
 /** Le nom et le visage ne changent rien aux pièces dessinées. */

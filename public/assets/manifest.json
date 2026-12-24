@@ -232,18 +232,18 @@
    "h": 303
   },
   "bike/puce-body": {
-   "w": 687,
-   "h": 442,
+   "w": 660,
+   "h": 636,
    "paint": true
   },
   "bike/mistral-body": {
-   "w": 768,
-   "h": 416,
+   "w": 712,
+   "h": 636,
    "paint": true
   },
   "bike/mule-body": {
-   "w": 768,
-   "h": 435,
+   "w": 740,
+   "h": 580,
    "paint": true
   },
   "bike/wheel-spokes": {
@@ -267,8 +267,8 @@
    "h": 768
   },
   "pilot/parts": {
-   "w": 491,
-   "h": 512,
+   "w": 640,
+   "h": 690,
    "paint": true
   },
   "pilot/helmet-open": {

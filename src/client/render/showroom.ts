@@ -11,7 +11,7 @@ import { ALLOY, bolt, css, disc, edge, glow, grad, inner, lit, metal, rng, shape
 import { clamp, toWorld } from './bike/pose';
 
 /** Cadre à remplir, en mètres autour du pied de la moto : cape au vent et cabrage compris. */
-const FRAME = { w: 2.75, up: 2.12, down: 0.34 };
+const FRAME = { w: 2.75, up: 2.26, down: 0.34 };
 /** Plateau : rayon et écrasement de l'ellipse (la caméra est presque à hauteur de la moto). */
 const DISC = 1.22;
 const TILT = 0.135;

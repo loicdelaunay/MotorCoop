@@ -1,13 +1,20 @@
 import { GEO } from '@shared/bikes';
+import { TORSO } from '@shared/riderpose';
 import type { Atlas } from './atlas';
 import { cast, clipped, cloth, css, disc, edge, line, lit, luma, metal, mix, painted, rect, rubber, shape, STEEL, stitch, type Ctx, type Pt } from './paint';
 
-/** Longueur du buste, de la hanche à l'épaule : celle de la physique. */
-export const TORSO = Math.hypot(GEO.rider.shoulder.x - GEO.rider.hip.x, GEO.rider.shoulder.y - GEO.rider.hip.y);
-/** Du poignet au centre de la poignée. */
-export const PALM = 0.052;
-/** Cheville au-dessus du repose-pied et léger recul : la voûte du pied repose sur le cale-pied. */
-export const ANKLE = { x: -0.05, y: 0.092 };
+export { TORSO };
+/** Cotes propres à chaque jeu de pièces, dessiné ou peint. */
+export interface RiderKit {
+  /** du poignet au centre de la poignée */
+  palm: number;
+  /** cheville au-dessus du repose-pied et léger recul : la voûte du pied repose sur le cale-pied */
+  ankle: { x: number; y: number };
+  /** pièces issues des images : pas de genouillère séparée, blouson par-dessus la cuisse */
+  art: boolean;
+}
+const ANKLE = { x: -0.05, y: 0.092 };
+export const DRAWN_KIT: RiderKit = { palm: 0.052, ankle: ANKLE, art: false };
 
 const { thigh: THIGH, shin: SHIN, armUpper: UPPER, armLower: FORE } = GEO;
 
@@ -175,7 +182,7 @@ function foreArm(c: Ctx, o: Outfit): void {
   rubber(c, shape([[-0.05, -FORE + 0.055], [0.05, -FORE + 0.055], [0.043, -FORE - 0.02], [-0.043, -FORE - 0.02]], 0.014), o.dark);
   stitch(c, line([[-0.044, -FORE + 0.04], [0.044, -FORE + 0.04]]));
 }
-/** Poing serré sur la poignée : origine au poignet, la poignée passe à PALM sous lui. */
+/** Poing serré sur la poignée : origine au poignet, la poignée passe à DRAWN_KIT.palm sous lui. */
 function fist(c: Ctx, o: Outfit): void {
   const s = shape([[-0.036, 0.012], [0.034, 0.012], [0.052, -0.03], [0.05, -0.085], [0.015, -0.106], [-0.036, -0.098], [-0.052, -0.05]], 0.034);
   cast(c, s, o.dark, { seed: 111 });
@@ -230,6 +237,10 @@ export function addSuit(atlas: Atlas, suit: number, accent: number): void {
   atlas.add('fist', [-0.07, -0.13, 0.08, 0.03], (c) => fist(c, o));
   atlas.add('palm', [-0.08, -0.19, 0.1, 0.03], (c) => palm(c, o));
   atlas.add('neck', [-0.09, -0.06, 0.09, 0.23], (c) => neck(c, o));
+  addShadow(atlas);
+}
+/** Ombre de contact, glissée entre un membre et le buste. */
+export function addShadow(atlas: Atlas): void {
   atlas.add('shadow', [-0.14, -0.14, 0.14, 0.14], (c) => {
     // ombre de contact douce glissée entre deux pièces
     const g = c.createRadialGradient(0, 0, 0, 0, 0, 0.14);

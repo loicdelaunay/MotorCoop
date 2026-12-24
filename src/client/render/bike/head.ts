@@ -1,18 +1,19 @@
 import { Container, Mesh, MeshGeometry, Sprite, Texture, ImageSource } from 'pixi.js';
-import type { FaceSet, HelmetId } from '@shared/cosmetics';
+import type { FaceSet } from '@shared/cosmetics';
 import type { BikeView } from '@shared/types';
 import { Spring } from './accessories';
-import { setPart, sprite, type Parts } from './atlas';
-import { FACE_FIT } from './helmets';
+import { sprite, type Parts } from './atlas';
+import type { FaceFit } from './helmets-art';
 import { clamp } from './pose';
 
 export type Mood = keyof FaceSet;
 const MOODS: readonly Mood[] = ['neutral', 'effort', 'scream'];
-export type FaceTextures = Record<Mood, Texture>;
+/** Images du visage, prêtes à être découpées à la forme du casque. */
+export type FacePhotos = Record<Mood, HTMLCanvasElement>;
 
 /** Charge les trois images. Une expression illisible est remplacée par une autre ; null si aucune ne se lit. */
-export async function loadFace(face: FaceSet): Promise<FaceTextures | null> {
-  const one = async (url: string): Promise<Texture | null> => {
+export async function loadFace(face: FaceSet): Promise<FacePhotos | null> {
+  const one = async (url: string): Promise<HTMLCanvasElement | null> => {
     try {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -23,7 +24,7 @@ export async function loadFace(face: FaceSet): Promise<FaceTextures | null> {
       const n = Math.min(384, Math.max(96, img.naturalWidth));
       c.width = c.height = n;
       c.getContext('2d')!.drawImage(img, 0, 0, n, n);
-      return new Texture({ source: new ImageSource({ resource: c, autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear' }) });
+      return c;
     } catch {
       return null;
     }
@@ -33,8 +34,11 @@ export async function loadFace(face: FaceSet): Promise<FaceTextures | null> {
   if (!any) return null;
   return { neutral: neutral ?? any, effort: effort ?? any, scream: scream ?? any };
 }
-export function freeFace(f: FaceTextures): void {
-  for (const t of new Set(Object.values(f))) if (t !== Texture.EMPTY) t.destroy(true);
+/** Visage vide, si même les dessins de secours sont illisibles. */
+export function blankFace(): FacePhotos {
+  const c = document.createElement('canvas');
+  c.width = c.height = 8;
+  return { neutral: c, effort: c, scream: c };
 }
 
 const N = 11;
@@ -42,6 +46,45 @@ const N = 11;
 const TURN = 0.4;
 const RADIUS = 0.42;
 const EYES = 0.42;
+
+/** Point du visage (u, v dans l'image) → repère de la tête, pour un côté d'image de 1 : trois quarts sur un cylindre. */
+function wrapFace(u: number, v: number): [number, number] {
+  const s = clamp((u - 0.5) / RADIUS, -1, 1);
+  const a = Math.min(Math.asin(s) + TURN, Math.PI / 2);
+  const over = u - 0.5 - s * RADIUS;
+  const x = RADIUS * Math.sin(a) + over * 0.6;
+  // le contour côté regard s'arrondit : un crâne est une boule, pas un tuyau
+  return [x * (x > 0 ? 1 - 0.62 * (v - 0.45) ** 2 : 1) - 0.09, EYES - v + 0.05 * (Math.cos(a) - 0.9)];
+}
+/**
+ * Découpe le visage à l'ouverture du casque, dans l'image elle-même : ni masque ni tampon au moment du dessin,
+ * et la coupe, cachée sous le bord de la coque, suit les déformations du visage.
+ */
+function trim(photo: HTMLCanvasElement, fit: FaceFit): HTMLCanvasElement {
+  if (!fit.window) return photo;
+  const n = photo.width, K = 256, half = 0.5;
+  const test = document.createElement('canvas');
+  test.width = test.height = K;
+  const t = test.getContext('2d', { willReadFrequently: true })!;
+  t.setTransform(K, 0, 0, -K, half * K, half * K);
+  t.fill(fit.window);
+  const open = t.getImageData(0, 0, K, K).data;
+  const out = document.createElement('canvas');
+  out.width = out.height = n;
+  const c = out.getContext('2d', { willReadFrequently: true })!;
+  c.drawImage(photo, 0, 0);
+  const img = c.getImageData(0, 0, n, n);
+  for (let j = 0, i = 3; j < n; j++)
+    for (let k = 0; k < n; k++, i += 4) {
+      if (img.data[i] === 0) continue;
+      const [x, y] = wrapFace((k + 0.5) / n, (j + 0.5) / n);
+      const px = Math.round((fit.x + x * fit.s + half) * K), py = Math.round((half - fit.y - y * fit.s) * K);
+      const a = px < 0 || py < 0 || px >= K || py >= K ? 0 : open[(py * K + px) * 4 + 3];
+      if (a < 255) img.data[i] = (img.data[i] * a) / 255;
+    }
+  c.putImageData(img, 0, 0);
+  return out;
+}
 
 /** Grille déformable d'un visage : perspective de trois quarts, écrasement, joues qui battent au vent. */
 class FaceMesh {
@@ -60,14 +103,9 @@ class FaceMesh {
         const u = c / (N - 1), v = r / (N - 1);
         uvs[k] = u;
         uvs[k + 1] = v;
-        const s = clamp((u - 0.5) / RADIUS, -1, 1);
-        const a = Math.min(Math.asin(s) + TURN, Math.PI / 2);
-        const over = u - 0.5 - s * RADIUS;
-        const x = RADIUS * Math.sin(a) + over * 0.6;
-        // le contour côté regard s'arrondit : un crâne est une boule, pas un tuyau
-        this.base[k] = x * (x > 0 ? 1 - 0.62 * (v - 0.45) ** 2 : 1) - 0.09;
-        // les lignes horizontales s'incurvent légèrement avec la rotation
-        this.base[k + 1] = EYES - v + 0.05 * (Math.cos(a) - 0.9);
+        const [x, y] = wrapFace(u, v);
+        this.base[k] = x;
+        this.base[k + 1] = y;
         k += 2;
         if (r < N - 1 && c < N - 1) {
           const i = r * N + c;
@@ -100,6 +138,9 @@ class FaceMesh {
 }
 
 const FADE = 0.13;
+function free(t: Record<Mood, Texture>): void {
+  for (const x of new Set(Object.values(t))) if (x !== Texture.EMPTY) x.destroy(true);
+}
 
 /** Tête complète : cagoule, visage expressif, casque. Origine au centre de la tête physique. */
 export class Head {
@@ -119,26 +160,29 @@ export class Head {
   private readonly squash = new Spring(420, 17);
   private flap = 0;
 
-  constructor(parts: Parts, private helmet: HelmetId, private face: FaceTextures) {
+  private tex: Record<Mood, Texture> = { neutral: Texture.EMPTY, effort: Texture.EMPTY, scream: Texture.EMPTY };
+
+  constructor(parts: Parts, private readonly fit: FaceFit, face: FacePhotos) {
     this.back = sprite(parts.headBack);
     this.front = sprite(parts.headFront);
     this.view.addChild(this.back, this.a.mesh, this.b.mesh, this.front);
     this.b.mesh.visible = false;
+    this.a.mesh.position.set(fit.x, fit.y);
+    this.b.mesh.position.set(fit.x, fit.y);
     this.setFace(face);
-    this.setHelmet(parts, helmet);
   }
-  setHelmet(parts: Parts, helmet: HelmetId): void {
-    this.helmet = helmet;
-    setPart(this.back, parts.headBack);
-    setPart(this.front, parts.headFront);
-    const f = FACE_FIT[helmet];
-    this.a.mesh.position.set(f.x, f.y);
-    this.b.mesh.position.set(f.x, f.y);
-  }
-  setFace(f: FaceTextures): void {
-    this.face = f;
-    this.a.mesh.texture = f[this.mood];
-    this.b.mesh.texture = f[this.wanted];
+  setFace(f: FacePhotos): void {
+    const old = this.tex;
+    const made = new Map<HTMLCanvasElement, Texture>();
+    const one = (photo: HTMLCanvasElement): Texture => {
+      let t = made.get(photo);
+      if (!t) made.set(photo, (t = new Texture({ source: new ImageSource({ resource: trim(photo, this.fit), autoGenerateMipmaps: true, scaleMode: 'linear', mipmapFilter: 'linear' }) })));
+      return t;
+    };
+    this.tex = { neutral: one(f.neutral), effort: one(f.effort), scream: one(f.scream) };
+    this.a.mesh.texture = this.tex[this.mood];
+    this.b.mesh.texture = this.tex[this.wanted];
+    free(old);
   }
   /** Expression demandée par l'état de la moto ; les seuils viennent du ressenti, pas de la physique. */
   private choose(b: BikeView, dt: number): Mood {
@@ -171,7 +215,7 @@ export class Head {
       this.wanted = want;
       this.fade = 0;
       this.hold = 0.35;
-      this.b.mesh.texture = this.face[want];
+      this.b.mesh.texture = this.tex[want];
       this.b.mesh.visible = true;
       this.squash.v += want === 'scream' ? -3.2 : 1.6;
     }
@@ -180,7 +224,7 @@ export class Head {
       this.b.mesh.alpha = this.fade;
       if (this.fade >= 1) {
         this.mood = this.wanted;
-        this.a.mesh.texture = this.face[this.mood];
+        this.a.mesh.texture = this.tex[this.mood];
         this.b.mesh.visible = false;
       }
     }
@@ -190,7 +234,7 @@ export class Head {
     // le cri fait trembler toute la tête
     const shiver = this.wanted === 'scream' ? Math.sin(t * 47) * 0.012 : 0;
     const q = clamp(this.squash.x, -0.16, 0.24) + shiver;
-    const size = FACE_FIT[this.helmet].s;
+    const size = this.fit.s;
     this.a.shape(size, q, this.flap, t);
     if (this.b.mesh.visible) this.b.shape(size, q, this.flap, t);
   }
@@ -202,5 +246,6 @@ export class Head {
     this.a.destroy();
     this.b.destroy();
     this.view.destroy({ children: true });
+    free(this.tex);
   }
 }

@@ -2,6 +2,7 @@ import type { BikeId } from '@shared/types';
 import { GEO } from '@shared/bikes';
 import type { WheelId } from '@shared/cosmetics';
 import type { Atlas } from './atlas';
+import type { Sheet } from './sheets';
 import { ALLOY, CHROME, DARK, at, bolt, css, disc, glow, grad, inner, label, line, lit, mix, rng, scaleOf, shape, tube, type Ctx } from './paint';
 
 const TAU = Math.PI * 2;
@@ -276,8 +277,7 @@ export function drawWheel(c: Ctx, bike: BikeId, style: WheelId, accent: number, 
 }
 
 /** Halo de la jante néon, posé en mode additif. */
-export function drawNeon(c: Ctx, bike: BikeId, accent: number): void {
-  const r = RIM[bike] - 0.034;
+export function drawNeon(c: Ctx, r: number, accent: number): void {
   const col = mix(accent, 0xffffff, 0.15);
   for (const [w, a] of [[0.13, 0.1], [0.085, 0.16], [0.045, 0.3], [0.018, 0.6]] as const) {
     c.strokeStyle = css(col, a);
@@ -306,15 +306,20 @@ function drawBlur(c: Ctx, box: number, rim: number, inside: number, draw: (c: Ct
   const sc = sharp.getContext('2d')!;
   sc.setTransform(k, 0, 0, -k, size / 2, size / 2);
   draw(sc);
-  const sum = make();
-  const bc = sum.getContext('2d')!;
+  let sum = sharp;
   // moyenne progressive : la n-ième copie pèse 1/n, toutes finissent avec le même poids
-  const n = 40;
-  for (let i = 0; i < n; i++) {
-    bc.setTransform(1, 0, 0, 1, size / 2, size / 2);
-    bc.rotate((i / n) * TAU);
-    bc.globalAlpha = 1 / (i + 1);
-    bc.drawImage(sharp, -size / 2, -size / 2);
+  // angles au nombre d'or : un pas régulier retomberait sur celui des rayons et dessinerait des stries
+  // deux passes : la seconde lisse ce que la première laisse de rayons isolés
+  for (const [n, turn] of [[34, 0.618034], [21, 0.414214]] as const) {
+    const next = make();
+    const bc = next.getContext('2d')!;
+    for (let i = 0; i < n; i++) {
+      bc.setTransform(1, 0, 0, 1, size / 2, size / 2);
+      bc.rotate(i * turn * TAU);
+      bc.globalAlpha = 1 / (i + 1);
+      bc.drawImage(sum, -size / 2, -size / 2);
+    }
+    sum = next;
   }
   c.save();
   c.scale(1, -1);
@@ -404,6 +409,42 @@ function drawChain(c: Ctx): void {
   }
 }
 
+/** Roue peinte : le bord des crampons tombe sur le rayon physique ; la même image sert à l'avant et à l'arrière. */
+export function addWheelsArt(atlas: Atlas, sheet: Sheet, style: WheelId, accent: number): void {
+  const b = 0.345;
+  const box = [-b, -b, b, b] as const;
+  const q = R + 0.003;
+  const draw = (c: Ctx) => {
+    c.save();
+    c.scale(1, -1);
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(sheet.base, -q, -q, q * 2, q * 2);
+    c.restore();
+    if (style === 'rusty') return;
+    // liseré de jante à l'accent
+    const r = STRIPE[style];
+    c.lineWidth = style === 'neon' ? 0.012 : 0.0062;
+    c.strokeStyle = css(style === 'neon' ? mix(accent, 0xffffff, 0.45) : accent, style === 'neon' ? 1 : 0.92);
+    c.beginPath();
+    c.arc(0, 0, r, 0, TAU);
+    c.stroke();
+  };
+  atlas.add('wheelR', box, draw);
+  atlas.add('blurR', box, (c) => drawBlur(c, b, 0.262, style === 'disc' ? 1 : style === 'neon' ? 0.85 : 0.6, draw), 0.5);
+  atlas.add('wheelShade', box, (c) => {
+    c.globalAlpha = 0.7;
+    drawShade(c, 'mistral');
+  }, 0.5);
+  if (style === 'neon') atlas.add('neon', [-0.4, -0.4, 0.4, 0.4], (c) => {
+    drawNeon(c, STRIPE.neon, accent);
+    glow(c, 0, 0, 0.4, accent, 0.14);
+  }, 0.5);
+  atlas.add('sprocket', [-0.1, -0.1, 0.1, 0.1], (c) => drawSprocket(c, accent));
+  atlas.add('chain', [0, -0.012, CHAIN, 0.012], drawChain);
+}
+/** Rayon du liseré sur chaque image, en mètres. */
+const STRIPE: Record<WheelId, number> = { spokes: 0.2585, mags: 0.246, disc: 0.2, rusty: 0, neon: 0.258 };
+
 export function addWheels(atlas: Atlas, bike: BikeId, style: WheelId, accent: number): void {
   const b = 0.345;
   const box = [-b, -b, b, b] as const;
@@ -415,7 +456,7 @@ export function addWheels(atlas: Atlas, bike: BikeId, style: WheelId, accent: nu
   }
   atlas.add('wheelShade', box, (c) => drawShade(c, bike), 0.5);
   if (style === 'neon') atlas.add('neon', [-0.4, -0.4, 0.4, 0.4], (c) => {
-    drawNeon(c, bike, accent);
+    drawNeon(c, RIM[bike] - 0.034, accent);
     glow(c, 0, 0, 0.4, accent, 0.14);
   }, 0.5);
   atlas.add('sprocket', [-0.1, -0.1, 0.1, 0.1], (c) => drawSprocket(c, accent));

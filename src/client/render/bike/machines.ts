@@ -3,7 +3,7 @@ import { GEO } from '@shared/bikes';
 import { PAINTS, type PlayerLook } from '@shared/cosmetics';
 import type { Atlas } from './atlas';
 import { drawDecal, numberPlate, pinstripe, type DecalArea, type DecalInk } from './decals';
-import { drawExhaust, type Pipes } from './exhausts';
+import { drawExhaust, drawFlap, exhaustTip, type Pipes } from './exhausts';
 import {
   ALLOY, at, bolt, cast, CHROME, clipped, css, DARK, disc, drop, edge, glow, GOLD, grad, grime, inner, line, lit, luma, metal, mix, painted, rect, rng, rubber,
   shape, STEEL, stitch, tube, type Ctx, type Pt,
@@ -16,7 +16,7 @@ export interface Machine {
   /** amortisseur : haut fixé au cadre, bas à cette fraction du bras (et décalage vers le haut) */
   shock: { top: Vec2; along: number; up: number; len: number; front: boolean };
   /** fourche : distances le long de l'axe de débattement depuis l'axe de roue au repos */
-  fork: { low: number; clamp: number; top: number; usd: boolean; gaiter: boolean };
+  fork: { low: number; clamp: number; top: number; usd: boolean; /** longueur de repos du soufflet, 0 = aucun */ gaiter: number };
   headlight: Vec2 & { a: number };
   taillight: Vec2 & { a: number };
   /** profil du dessus (selle, réservoir, garde-boue) : le bassin ne passe pas au travers */
@@ -27,6 +27,8 @@ export interface Machine {
   /** amplitude des vibrations du moteur */
   shake: number;
   pipes: Pipes;
+  /** bout du pot et direction du souffle */
+  tip(kind: PlayerLook['exhaust']): { x: number; y: number; a: number };
 }
 interface Vec2 {
   x: number;
@@ -42,11 +44,12 @@ export const onFork = (t: number, side = 0): [number, number] => [
   GEO.front.y + FORK_DIR.y * t - FORK_DIR.x * side,
 ];
 
-export const MACHINES: Record<BikeId, Machine> = {
+const GAITER = 0.3;
+const PARTS: Record<BikeId, Omit<Machine, 'tip'>> = {
   puce: {
     pivot: { x: -0.14, y: -0.11 },
     shock: { top: { x: -0.17, y: 0.13 }, along: 0.34, up: 0.03, len: 0.27, front: false },
-    fork: { low: 0.33, clamp: 0.63, top: 0.79, usd: false, gaiter: false },
+    fork: { low: 0.33, clamp: 0.63, top: 0.79, usd: false, gaiter: 0 },
     headlight: { x: 0.553, y: 0.415, a: -0.12 },
     taillight: { x: -0.965, y: 0.44, a: Math.PI - 0.1 },
     top: [[0.4, 0.47], [0.2, 0.41], [0, 0.32], [-0.2, 0.31], [-0.5, 0.33], [-0.95, 0.44]],
@@ -58,7 +61,7 @@ export const MACHINES: Record<BikeId, Machine> = {
   mistral: {
     pivot: { x: -0.14, y: -0.11 },
     shock: { top: { x: -0.16, y: 0.16 }, along: 0.4, up: 0.035, len: 0.31, front: false },
-    fork: { low: 0.27, clamp: 0.6, top: 0.8, usd: true, gaiter: false },
+    fork: { low: 0.27, clamp: 0.6, top: 0.8, usd: true, gaiter: 0 },
     headlight: { x: 0.592, y: 0.405, a: -0.12 },
     taillight: { x: -0.99, y: 0.462, a: Math.PI - 0.1 },
     top: [[0.4, 0.5], [0.2, 0.5], [0, 0.41], [-0.15, 0.34], [-0.34, 0.315], [-0.55, 0.345], [-0.98, 0.46]],
@@ -70,7 +73,7 @@ export const MACHINES: Record<BikeId, Machine> = {
   mule: {
     pivot: { x: -0.15, y: -0.12 },
     shock: { top: { x: -0.42, y: 0.25 }, along: 0.86, up: 0.02, len: 0.46, front: true },
-    fork: { low: 0.29, clamp: 0.6, top: 0.8, usd: false, gaiter: true },
+    fork: { low: 0.29, clamp: 0.6, top: 0.8, usd: false, gaiter: GAITER },
     headlight: { x: 0.637, y: 0.425, a: -0.1 },
     taillight: { x: -0.955, y: 0.245, a: Math.PI + 0.1 },
     top: [[0.4, 0.5], [0.3, 0.55], [0.1, 0.53], [-0.08, 0.4], [-0.34, 0.33], [-0.6, 0.345], [-0.95, 0.25]],
@@ -80,6 +83,9 @@ export const MACHINES: Record<BikeId, Machine> = {
     pipes: { port: { x: 0.27, y: 0.18 }, bend: 0.12, hanger: { x: -0.22, y: 0.1 }, a: 2.95, size: 1.2, stack: { x: -0.7, y: 0.3 } },
   },
 };
+
+const withTip = (b: BikeId): Machine => ({ ...PARTS[b], tip: (k) => exhaustTip(k, PARTS[b].pipes) });
+export const MACHINES: Record<BikeId, Machine> = { puce: withTip('puce'), mistral: withTip('mistral'), mule: withTip('mule') };
 
 const LEATHER = 0x6a4128;
 
@@ -562,7 +568,6 @@ function forkUp(c: Ctx, bike: BikeId): void {
   } else tube(c, line([[0, up], [0, -0.52]]), bike === 'mule' ? 0.038 : 0.026, bike === 'mule' ? CHROME : 0xcfa24a, { shine: 1, cap: 'butt' });
 }
 /** Soufflet : accordéon dessiné à sa longueur de repos, comprimé par l'animation. */
-export const GAITER = 0.3;
 function gaiter(c: Ctx): void {
   const n = 9;
   for (let i = 0; i < n; i++) {
@@ -604,6 +609,11 @@ export function addMachine(atlas: Atlas, look: PlayerLook): void {
   atlas.add('forkLow', [-0.42, -0.05, 0.42, 0.56], (c) => forkLow(c, bike, livery));
   atlas.add('forkUp', [-0.045, -0.54, 0.045, 0.26], (c) => forkUp(c, bike));
   if (m.fork.gaiter) atlas.add('gaiter', [-0.05, -GAITER - 0.01, 0.05, 0.01], gaiter);
+  if (look.exhaust === 'stack') atlas.add('flap', [-0.02, -0.02, 0.11, 0.03], drawFlap);
+  addGlows(atlas);
+}
+/** Halo des lampes et flamme du pot, communs aux deux dessins. */
+export function addGlows(atlas: Atlas): void {
   atlas.add('flare', [-0.3, -0.3, 0.3, 0.3], (c) => {
     glow(c, 0, 0, 0.3, 0xffffff, 0.55);
     glow(c, 0, 0, 0.09, 0xffffff, 0.9);
