@@ -4,9 +4,10 @@
 }
 .verdict {
   position: absolute;
-  width: min(50vw, 100vh * 0.92);
-  right: max(6vw, 50vw - 100vh * 0.86);
-  top: 10vh;
+  width: min(47vw, 100vh * 0.83);
+  right: max(6vw, 50vw - 100vh * 0.84);
+  /* assez haut pour ne jamais couvrir le visage du gagnant */
+  top: 6vh;
 }
 .verdict .hang {
   position: relative;
@@ -194,6 +195,14 @@
   color: var(--ink);
   background: var(--mist);
   rotate: -2deg;
+}
+/* « 1:32.05 sans faute » : sur un petit écran on passe à la ligne entre les deux, jamais au milieu */
+.faceoff .slot-state {
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 0.45rem;
+  row-gap: 0;
+  white-space: nowrap;
 }
 .results-side .duel {
   font-size: 1.7rem;
