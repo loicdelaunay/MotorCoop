@@ -40,7 +40,7 @@ describe('pas de temps fixe', () => {
 });
 
 describe('session locale', () => {
-  const looks = [defaultLook(0)];
+  const looks = [{ ...defaultLook(0), bike: 'puce' as const }];
   const play = (hz: number, tape: ArrayLike<number>) => {
     let k = 0;
     const s = createLocalSession({ level: raceLevel(), looks, faces: [null], input: () => tape[k++] ?? NEUTRAL });
@@ -51,12 +51,12 @@ describe('session locale', () => {
     }
     return { s, events };
   };
-  const tape = () => decodeTrack(tapes.runs.mistral.tracks[0]);
+  const tape = () => decodeTrack(tapes.runs.puce.tracks[0]);
 
   it('rejoue une piste enregistrée au même temps, à toute fréquence d’affichage', () => {
     for (const hz of [37, 60, 144]) {
       const { s, events } = play(hz, tape());
-      expect(s.results()).toEqual([{ ticks: tapes.runs.mistral.ticks, faults: 0 }]);
+      expect(s.results()).toEqual([{ ticks: tapes.runs.puce.ticks, faults: 0 }]);
       expect(events.filter((e) => e.type === 'count').map((e) => e.value)).toEqual([3, 2, 1]);
       expect(events.filter((e) => e.type === 'over')).toHaveLength(1);
       s.dispose();
@@ -66,11 +66,11 @@ describe('session locale', () => {
     const { s } = play(60, tape());
     for (let k = 0; k < 90; k++) s.update(STEP_MS); // roue libre après l'arrivée : hors piste
     const tracks = s.tracks().map((t) => decodeTrack(encodeTrack(t)));
-    const sim = new Sim(raceLevel(), [{ bike: 'mistral' }]);
+    const sim = new Sim(raceLevel(), [{ bike: 'puce' }]);
     for (let k = 0; k < tracks[0].length; k++) sim.step([tracks[0][k]]);
     expect(sim.over).toBe(true);
     expect(sim.results()).toEqual(s.results());
-    expect(tracks[0].length).toBe(COUNTDOWN_TICKS + tapes.runs.mistral.ticks);
+    expect(tracks[0].length).toBe(COUNTDOWN_TICKS + tapes.runs.puce.ticks);
     sim.free();
     s.dispose();
   });

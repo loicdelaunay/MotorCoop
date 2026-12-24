@@ -11,6 +11,8 @@ export interface ContainerPaint {
   size?: number;
   /** écaillement du texte, 0 = peint d'hier */
   wear?: number;
+  /** part de la largeur à laisser nue à droite du texte (0..1) */
+  room?: number;
   /** marquages réglementaires, comme sur les vrais conteneurs */
   marks?: string[];
 }
@@ -38,7 +40,8 @@ export function paintContainer(c: HTMLCanvasElement, w: number, h: number, p: Co
   // ── texte, peint AVANT le relief pour que les ondulations l'ombrent aussi ──
   if (p.text) {
     const [layer, t] = canvas(w, h);
-    const innerW = w - post * 2;
+    const innerW = w * (1 - (p.room ?? 0)) - post * 2;
+    const mid = post + innerW / 2;
     let px = h * (p.size ?? 0.66);
     const set = () => (t.font = FONT.replace('100px', `${px}px`));
     set();
@@ -58,10 +61,10 @@ export function paintContainer(c: HTMLCanvasElement, w: number, h: number, p: Co
     t.shadowColor = p.ink;
     t.shadowBlur = px * 0.05;
     t.globalAlpha = 0.28;
-    t.fillText(p.text, w / 2 + px * 0.006, y + px * 0.008);
+    t.fillText(p.text, mid + px * 0.006, y + px * 0.008);
     t.shadowBlur = 0;
     t.globalAlpha = 0.96;
-    t.fillText(p.text, w / 2, y);
+    t.fillText(p.text, mid, y);
     t.globalAlpha = 1;
     t.globalCompositeOperation = 'destination-in';
     const mw = Math.min(900, w);

@@ -10,8 +10,8 @@ import { Bar, Screen } from '../kit';
 import { go } from '../nav';
 import { Key, openKeys, Tabs } from './Settings';
 
-type Page = 'ride' | 'keyboard' | 'pad' | 'touch';
-const PAGES: Page[] = ['keyboard', 'pad', 'touch', 'ride'];
+type Page = 'ride' | 'duo' | 'keyboard' | 'pad' | 'touch';
+const PAGES: Page[] = ['keyboard', 'pad', 'touch', 'ride', 'duo'];
 /** On ouvre sur l'appareil que le joueur a en main. */
 const page = signal<Page>(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : padPresent.peek() ? 'pad' : 'keyboard');
 export function helpTab(step: -1 | 1): void {
@@ -146,35 +146,103 @@ function TouchDrawing() {
   );
 }
 
-/** Petites scènes : le relief, puis la moto du joueur posée dessus dans la bonne posture. */
-const SCENES = [
-  { ground: 'M0 150H70Q140 148 182 100H190V190H0Z', left: 32, bottom: 30, turn: -27, lean: -1 },
-  { ground: 'M0 168H62V190H0ZM156 190V152L240 172V190Z', left: 34, bottom: 44, turn: 10, lean: 0 },
-  { ground: 'M0 176Q60 172 240 60V190H0Z', left: 36, bottom: 25, turn: -28, lean: 1 },
-  { ground: 'M0 160H240V190H0Z', left: 44, bottom: 15, turn: 0, lean: 0 },
+interface Rider {
+  /** 1 = second joueur */
+  p?: 1;
+  left: number;
+  bottom: number;
+  turn?: number;
+  lean?: number;
+}
+interface Lesson {
+  ground: string;
+  /** dessiné sur le relief, derrière les motos */
+  props?: ComponentChildren;
+  riders: Rider[];
+}
+const GREEN = '#5fae6b';
+const flag = (
+  <g>
+    <path d="M44 160V62" stroke="#dce4e0" stroke-width="5" />
+    <path d="M46 62H88L78 78L88 94H46Z" fill={GREEN} />
+  </g>
+);
+/** Petites scènes : le relief, puis la ou les motos posées dessus dans la bonne posture. */
+const RIDE: Lesson[] = [
+  { ground: 'M0 150H70Q140 148 182 100H190V190H0Z', riders: [{ left: 32, bottom: 30, turn: -27, lean: -1 }] },
+  { ground: 'M0 168H62V190H0ZM156 190V152L240 172V190Z', riders: [{ left: 34, bottom: 44, turn: 10 }] },
+  { ground: 'M0 176Q60 172 240 60V190H0Z', riders: [{ left: 36, bottom: 25, turn: -28, lean: 1 }] },
+  { ground: 'M0 160H240V190H0Z', props: flag, riders: [{ left: 44, bottom: 15 }] },
+];
+/** Le vert signal est ici ce qu'il est en jeu : tout ce qui se fait à deux. */
+const DUO: Lesson[] = [
+  {
+    ground: 'M0 150H112V190H0ZM204 150H240V190H204Z',
+    props: (
+      <g>
+        <path d="M112 150H204V158H112Z" fill="#7d8f98" />
+        <path d="M10 150L16 143H82L88 150Z" fill={GREEN} />
+        <path d="M49 150V174H158V160" fill="none" stroke={GREEN} stroke-width="4" />
+      </g>
+    ),
+    riders: [{ left: 3, bottom: 24 }, { p: 1, left: 49, bottom: 21 }],
+  },
+  {
+    ground: 'M0 160H240V190H0Z',
+    props: (
+      <g>
+        <path d="M181 160V104M196 160V104" stroke="#7d8f98" stroke-width="6" />
+        <path d="M138 96H238V106H138Z" fill={GREEN} />
+        <path d="M150 150V122M142 131L150 121L158 131" fill="none" stroke={GREEN} stroke-width="5" />
+        <circle cx="21" cy="163" r="10" fill={GREEN} />
+        <circle cx="45" cy="163" r="10" fill={GREEN} />
+      </g>
+    ),
+    riders: [{ left: 3, bottom: 18, lean: -1 }, { p: 1, left: 61, bottom: 49.5 }],
+  },
+  {
+    ground: 'M0 160H240V190H0Z',
+    props: (
+      <g>
+        <path d="M22 160V50H64" fill="none" stroke="#dce4e0" stroke-width="5" />
+        <path d="M46 42H94V64H46Z" fill="#141b20" />
+        <circle cx="59" cy="53" r="7" fill={GREEN} />
+        <circle cx="81" cy="53" r="7" fill={GREEN} />
+      </g>
+    ),
+    riders: [{ left: 23, bottom: 15 }, { p: 1, left: 61, bottom: 15 }],
+  },
+  {
+    ground: 'M0 160H240V190H0Z',
+    props: (
+      <g>
+        {flag}
+        <path d="M110 40H226V52H110Z" fill="#141b20" />
+        <path d="M110 40H196V52H110Z" fill={GREEN} />
+      </g>
+    ),
+    riders: [{ left: 22, bottom: 15 }, { p: 1, left: 61, bottom: 15 }],
+  },
 ];
 
-function Riding() {
-  const look = looks.value[0];
-  const [face] = useFaces([look]);
+function Lessons({ of, scenes }: { of: 'ride' | 'duo'; scenes: Lesson[] }) {
+  const both = looks.value;
+  const faces = useFaces(both);
   return (
     <ol class="lessons">
-      {SCENES.map((s, i) => (
+      {scenes.map((s, i) => (
         <li key={i}>
-          <div class="scene">
+          <div class={`scene${s.riders.length > 1 ? ' scene-duo' : ''}`}>
             <svg viewBox="0 0 240 190" aria-hidden="true">
               <path d={s.ground} fill="#0c161c" />
-              {i === 3 && (
-                <g>
-                  <path d="M44 160V62" stroke="#dce4e0" stroke-width="5" />
-                  <path d="M46 62H88L78 78L88 94H46Z" fill="#5fae6b" />
-                </g>
-              )}
+              {s.props}
             </svg>
-            <Bike look={look} face={face} lean={s.lean} style={{ left: `${s.left}%`, bottom: `${s.bottom}%`, rotate: `${s.turn}deg` }} />
+            {s.riders.map(({ p = 0, left, bottom, turn = 0, lean = 0 }) => (
+              <Bike key={p} look={both[p]} face={faces[p]} lean={lean} style={{ left: `${left}%`, bottom: `${bottom}%`, rotate: `${turn}deg` }} />
+            ))}
           </div>
-          <h2>{t(`help.ride.${i + 1}.t`)}</h2>
-          <p>{t(`help.ride.${i + 1}`)}</p>
+          <h2>{t(`help.${of}.${i + 1}.t`)}</h2>
+          <p>{t(`help.${of}.${i + 1}`)}</p>
         </li>
       ))}
     </ol>
@@ -219,8 +287,10 @@ function Panel() {
           {!canFullscreen() && <p>{t('help.touch.iphone')}</p>}
         </>
       );
+    case 'duo':
+      return <Lessons key="duo" of="duo" scenes={DUO} />;
     default:
-      return <Riding />;
+      return <Lessons key="ride" of="ride" scenes={RIDE} />;
   }
 }
 

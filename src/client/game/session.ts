@@ -26,6 +26,8 @@ export interface GameSession {
   readonly net: null | { kind: 'p2p' | 'relay'; rttMs: number; rollback: number; stalled: boolean };
   /** réseau : pourquoi la partie est arrêtée, et les secondes restantes avant l'abandon */
   readonly waiting?: null | { reason: 'start' | 'lost' | 'away'; left: number };
+  /** réseau : l'autre est parti avant la fin ; la partie s'arrête là, sans vainqueur ni défaite */
+  readonly ended?: null | 'peer-left' | 'peer-lost';
   dispose(): void;
 }
 

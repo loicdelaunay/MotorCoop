@@ -230,6 +230,10 @@ function Inside() {
         <button type="button" class="link" onClick={() => go('garage')}>
           {t('lobby.garage')}
         </button>
+        {/* un lien d'invitation mène droit ici : l'invité n'a jamais vu l'écran titre ni son aide */}
+        <button type="button" class="link" onClick={() => go('help')}>
+          {t('lobby.help')}
+        </button>
       </div>
     </>
   );

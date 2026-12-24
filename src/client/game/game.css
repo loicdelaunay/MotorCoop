@@ -400,6 +400,15 @@
 .mg-leaving {
   animation: mg-fade 0.6s ease-in 2.2s forwards;
 }
+/* consigne de section : même place que le conseil du départ, sans le nom du niveau */
+.mg-tip {
+  padding-top: 2.4em;
+  animation: mg-fade-in 0.3s ease-out;
+}
+.mg-tip p {
+  margin-top: 0;
+  font-size: 1.6em;
+}
 .mg-hud:has(.mg-help) {
   --help: 3.6em;
 }
@@ -649,7 +658,7 @@
 }
 /* au tactile, le conseil tient entre les deux pouces et l'aide clavier n'existe pas */
 .mg-has-touch .mg-intro {
-  width: min(50cqw, 40em);
+  width: min(43cqw, 40em);
   background: radial-gradient(closest-side, rgb(13 22 27 / 0.6), transparent);
 }
 
@@ -856,6 +865,25 @@
   background: var(--mist);
   border: 0;
   border-radius: 0;
+}
+
+/* rappel des touches sous les réglages : on les cherche souvent en pleine partie */
+.mg-pause-keys {
+  grid-column: 1 / -1;
+}
+.mg-pause-keys h2 {
+  font-size: 1.5em;
+}
+.mg-pause .mg-help {
+  position: static;
+  justify-content: flex-start;
+  gap: 0.9em 3em;
+  flex-wrap: wrap;
+  margin-top: 0.7em;
+}
+.mg-pause .mg-help dl {
+  flex-wrap: wrap;
+  gap: 0.6em 1.5em;
 }
 
 /* ───────────── écrans pleins ───────────── */

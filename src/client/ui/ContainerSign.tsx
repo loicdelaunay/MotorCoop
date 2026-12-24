@@ -25,7 +25,7 @@ export function ContainerSign({ ratio = 3.5, tilt = -1.2, class: cls = '', ...pa
       alive = false;
       ro.disconnect();
     };
-  }, [paint.text, paint.color, paint.ink, ratio]);
+  }, [paint.text, paint.color, paint.ink, paint.room, ratio]);
   return (
     <div class={`hang ${cls}`} aria-hidden="true">
       <div class="swing" style={{ '--tilt': `${tilt}deg` }}>

@@ -145,9 +145,24 @@
   justify-self: start;
   width: min(25rem, 37vw);
   min-width: 18.5rem;
-  display: grid;
+  /* le texte défile s'il le faut, les boutons restent toujours à l'écran */
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
   gap: clamp(0.5rem, 1.8vh, 1rem);
   padding-bottom: 2vh;
+}
+.results-text {
+  display: grid;
+  gap: inherit;
+  /* de quoi laisser voir l'anneau de focus et le tampon penché */
+  margin: -0.5rem;
+  padding: 0.5rem;
+  overflow-x: hidden;
+  scrollbar-gutter: auto;
+}
+.next {
+  flex: none;
 }
 .results-side h1 {
   font-size: clamp(1.9rem, min(7vh, 11.5vw), 4rem);
@@ -159,6 +174,10 @@
 }
 .paint-name-2 {
   color: var(--p2);
+}
+.result-time {
+  font-size: 1.25rem;
+  font-weight: 700;
 }
 .joke {
   font-size: 1.15rem;
@@ -262,6 +281,9 @@
     font-size: 1rem;
     line-height: 1.25;
   }
+  .result-time {
+    font-size: 1.05rem;
+  }
   .unlocked {
     padding: 0.35rem 0.8rem;
   }
@@ -271,6 +293,36 @@
   }
   .unlocked small {
     display: none;
+  }
+}
+/* téléphone : quand un objet se débloque, il passe avant les commentaires */
+@media (max-height: 400px) {
+  .results-text:has(.unlocked) :is(.joke, .result-gap) {
+    display: none;
+  }
+  .results-side {
+    gap: 0.4rem;
+  }
+  .results-side .duel {
+    font-size: 1.35rem;
+  }
+}
+/* iPhone dans Safari : la barre d'adresse mange encore 50 px */
+@media (max-height: 360px) {
+  .joke,
+  .result-gap {
+    display: none;
+  }
+}
+/* petit téléphone : sans cela, les boutons passent sur le temps du joueur 1 */
+@media (max-height: 480px) and (max-width: 760px) {
+  .results-side {
+    width: 17.5rem;
+    min-width: 0;
+  }
+  .next .btn {
+    padding-inline: 0.4rem;
+    font-size: 1rem;
   }
 }
 @media (orientation: portrait) {
@@ -298,5 +350,7 @@
     width: auto;
     padding-bottom: 0;
     justify-self: stretch;
+    /* s'arrête sous les motos et leurs temps */
+    max-height: max(19rem, 100% - 8vh - 59vw - 4.6rem);
   }
 }

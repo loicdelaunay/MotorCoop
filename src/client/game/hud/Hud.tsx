@@ -36,7 +36,7 @@ export function Hud(props: {
   net: NetHud | null;
   /** nom de l'autre joueur en réseau */
   mate: string;
-  /** rappeler les commandes au départ (premiers niveaux) */
+  /** rappeler les commandes au départ */
   teach: boolean;
 }) {
   const { model, looks, devices } = props;
@@ -53,7 +53,7 @@ export function Hud(props: {
         <Timer model={model} />
         {model.left.value >= 0 && (
           <Band tone="danger" seed={2} class="mg-left">
-            {t('hud.left', { n: model.left.value })}
+            {leftText(model)}
           </Band>
         )}
       </div>
@@ -74,6 +74,11 @@ export function Hud(props: {
         <div class={`mg-intro${n < 0 ? ' mg-leaving' : ''}`}>
           <h2>{tr(model.level.name)}</h2>
           <p>{tr(model.level.hint)}</p>
+        </div>
+      )}
+      {model.tip.value && !model.intro.value && (
+        <div class="mg-intro mg-tip" role="status">
+          <p>{'key' in model.tip.value ? t(model.tip.value.key) : tr(model.tip.value.label)}</p>
         </div>
       )}
       {props.teach && model.help.value && <KeyHelp devices={devices} flip={flip} />}
@@ -126,6 +131,14 @@ function NoticeBand({ n }: { n: Notice }) {
       )}
     </div>
   );
+}
+
+/** Un final ne se valide qu'à deux : le premier arrivé croirait sinon avoir déjà gagné. */
+function leftText(model: HudModel): string {
+  const n = model.left.value;
+  if (model.level.kind !== 'mixed') return t('hud.left', { n });
+  const late = model.riders.value.findIndex((r) => r.finish < 0);
+  return model.local.length === 1 && model.local[0] === late ? t('hud.leftMe', { n }) : t('hud.leftMate', { n, name: model.names[late] ?? '' });
 }
 
 /** Chrono à cases fixes : la police pochoir n'a pas de chiffres tabulaires, le texte tremblerait. */

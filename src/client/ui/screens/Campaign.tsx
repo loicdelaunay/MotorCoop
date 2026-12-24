@@ -103,7 +103,8 @@ function MedalTimes({ level }: { level: LevelDef }) {
         <li key={k} class={got === k ? 'got' : ''}>
           <Medal kind={k} />
           <span class="sr">{t(`map.${k}`)}</span>
-          <b class="num">{formatTicks(level.medals[k] * TICK_RATE)}</b>
+          {/* objectifs ronds à la demi-seconde : les centièmes ne diraient rien et font déborder la fiche */}
+          <b class="num">{formatTicks(level.medals[k] * TICK_RATE).slice(0, -1)}</b>
         </li>
       ))}
     </ul>

@@ -1,10 +1,10 @@
-import { batch, computed, effect, signal } from '@preact/signals';
+import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { PlayerLook } from '@shared/cosmetics';
 import { LEVELS } from '@shared/levels';
 import type { NetErrorType, Room, RoomPlayer, RoomState } from '../net/index';
 import type { GameSession } from '../game/session';
 import { t } from '../i18n';
-import { looks } from '../store';
+import { inRoom, looks } from '../store';
 import { fullscreenOnPhone } from './fullscreen';
 import { toast } from './kit';
 import { loadFaces, loadNet } from './modules';
@@ -39,6 +39,8 @@ interface Hooks {
   /** niveau montré sur ma carte */
   selected(): string;
   select(id: string): void;
+  /** l'autre a quitté la partie en cours */
+  mateGone(): void;
 }
 let hooks: Hooks;
 /** Numéro d'essai : une réponse qui arrive après une annulation est refermée aussitôt. */
@@ -107,6 +109,10 @@ export function netErrorText(type: NetErrorType): string {
 export function installRoom(h: Hooks): void {
   hooks = h;
 
+  effect(() => {
+    inRoom.value = room.value !== null;
+  });
+
   // mon look et mon visage suivent le garage, même salon ouvert
   effect(() => {
     const r = room.value;
@@ -162,7 +168,8 @@ export function installRoom(h: Hooks): void {
     if (v.error && v.error !== was.error) toast(netErrorText(v.error.type), true);
     if (inGame && was.step === 'playing' && (v.step === 'lobby' || v.step === 'waiting')) {
       if (!v.error && old) toast(t('play.mateQuit', { name: old.look.name }));
-      backTo('map');
+      // sans suivi : la clôture d'une partie lit une foule de signaux qui ne regardent pas le salon
+      untracked(hooks.mateGone);
     }
     // l'hôte ouvre la carte : l'invité qui attendait au salon la voit s'ouvrir aussi
     if (v.me === 1 && v.levelId && !was.levelId && route.peek() === 'lobby') go('map');

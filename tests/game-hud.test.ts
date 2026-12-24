@@ -4,10 +4,12 @@ import { guardAudio, type AudioLike } from '../src/client/game/engine';
 import { Course } from '../src/client/game/hud/course';
 import { HudModel } from '../src/client/game/hud/model';
 import { flipSpec, formatDelta, noticeFor, type NoticeContext } from '../src/client/game/hud/notices';
+import { sectionTips, teaches } from '../src/client/game/hud/tips';
 import { QualityGovernor } from '../src/client/game/quality';
 import '../src/client/game/texts';
 import { missingKeys, t } from '../src/client/i18n';
 import { mk, NEUTRAL } from '../src/shared/input';
+import { LEVELS, levelById } from '../src/shared/levels';
 import { COUNTDOWN_TICKS, initPhysics, RESET_HOLD_TICKS, Sim } from '../src/shared/sim/sim';
 import type { BikeView, SimEvent, WorldView } from '../src/shared/types';
 
@@ -130,6 +132,74 @@ describe('modèle du HUD', () => {
     expect(m.notices.value).toHaveLength(2);
     m.update(v, [], 5000);
     expect(m.notices.value).toHaveLength(0);
+  });
+});
+
+describe('consignes', () => {
+  const done = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`docks-${i + 1}`, { best: 1, medal: null, done: true }]));
+  it('les touches sont rappelées à un débutant quel que soit le niveau, puis seulement aux docks', () => {
+    expect(teaches({ world: 'foundry', index: 1 }, {})).toBe(true);
+    expect(teaches({ world: 'foundry', index: 1 }, done(2))).toBe(true);
+    expect(teaches({ world: 'foundry', index: 1 }, done(3))).toBe(false);
+    expect(teaches({ world: 'docks', index: 2 }, done(3))).toBe(true);
+    expect(teaches({ world: 'docks', index: 4 }, done(3))).toBe(false);
+  });
+  it('chaque dynamo de la campagne est expliquée dans sa section, et la remise en place vient vite partout', () => {
+    for (const l of LEVELS.filter((x) => x.kind !== 'race')) {
+      const all = [-1, ...l.checkpoints.keys()].map((k) => sectionTips(l, k));
+      for (const tips of all) {
+        expect(tips.slice(0, 2)).toContain('hud.tip.reset');
+        for (const k of tips) expect(t(k)).not.toBe(k);
+      }
+      expect(all.some((x) => x[0] === 'hud.tip.dyno'), l.id).toBe(l.mechs.some((m) => m.kind === 'dyno'));
+    }
+    const l = levelById('docks-3')!;
+    expect(sectionTips(l, 2)[0]).toBe('hud.tip.dyno');
+    expect(sectionTips(l, 4)).toEqual(['hud.tip.reset']);
+  });
+
+  /** Fait défiler le HUD sur une vue figée dont on choisit le tick et la section. */
+  const still = (id: string, local = [0, 1]) => {
+    const level = levelById(id)!;
+    const sim = new Sim(level, [{ bike: 'mistral' }, { bike: 'mistral' }]);
+    const { bikes } = sim.view();
+    sim.free();
+    const m = new HudModel(level, ['Ana', 'Bo'], local, null, () => 0);
+    const at = (tick: number, teamCheckpoint: number, o: { events?: SimEvent[]; finish?: number } = {}) => {
+      if (o.finish !== undefined) bikes[0] = { ...bikes[0], status: 'finished', finishTick: o.finish };
+      m.update({ tick, countdown: 0, bikes, mechs: [], props: [], signals: {}, teamCheckpoint, over: false } as WorldView, o.events ?? [], 16);
+      return m.tip.value;
+    };
+    return { level, m, at };
+  };
+  it('en entrant dans une section, montre la consigne écrite par le niveau, puis l’efface', () => {
+    const { level, at } = still('docks-3');
+    expect(at(400, -1)).toBeNull();
+    expect(at(1000, 2)).toEqual({ label: level.checkpoints[2].label });
+    expect(at(1000 + 60 * 6, 2)).not.toBeNull();
+    expect(at(1000 + 60 * 8, 2)).toBeNull();
+  });
+  it('si l’équipe piétine : une aide de plus, puis une autre, et un sursis après une remise en place', () => {
+    const { at } = still('docks-3');
+    at(1000, 2);
+    at(2000, 2);
+    expect(at(1000 + 60 * 39, 2)).toBeNull();
+    expect(at(1000 + 60 * 40, 2)).toEqual({ key: 'hud.tip.dyno' });
+    expect(at(1000 + 60 * 50, 2, { events: [ev({ type: 'reset' })] })).toBeNull();
+    expect(at(1000 + 60 * 80, 2)).toBeNull();
+    expect(at(1000 + 60 * 90, 2)).toEqual({ key: 'hud.tip.reset' });
+  });
+  it('sprint d’un final : la règle au départ, plus aucune aide ensuite', () => {
+    const { level, at } = still('docks-4');
+    const last = level.checkpoints.length - 1;
+    expect(at(5000, last)).toEqual({ key: 'hud.tip.sprint' });
+    at(5600, last);
+    expect(at(5000 + 60 * 60, last)).toBeNull();
+  });
+  it('rien en course', () => {
+    const { at } = still('docks-1');
+    expect(at(400, 1)).toBeNull();
+    expect(at(400 + 60 * 60, 1)).toBeNull();
   });
 });
 

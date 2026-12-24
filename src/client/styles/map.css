@@ -184,10 +184,12 @@
 .sheet-hint {
   font-size: 1.08rem;
 }
+/* les temps d'équipe comptent jusqu'à sept signes : s'ils ne tiennent pas, le dernier passe à la ligne */
 .targets {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.3rem 0.5rem;
 }
 .targets li {
   display: flex;
@@ -288,6 +290,21 @@
   padding: 1rem 1.2rem;
   max-width: 46rem;
   width: 100%;
+}
+
+/* écran de portable : la fiche est étroite, les trois objectifs tiennent encore sur une ligne */
+@media (orientation: landscape) and (max-width: 1500px) {
+  .targets {
+    gap: 0.3rem;
+  }
+  .targets li {
+    gap: 0.2rem;
+    font-size: 1rem;
+  }
+  .targets .medal {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
 }
 
 /* téléphone à l'horizontale : tout tient, le classement passe sur son propre écran */
@@ -395,5 +412,18 @@
   }
   .cell:nth-child(n + 3) {
     border-top: 2px solid rgb(8 14 18 / 0.45);
+  }
+  /* avec le score du duel, le bandeau dépassait l'écran et élargissait toute la page */
+  .s-map .bar {
+    gap: 0.4rem;
+  }
+  .s-map .bar h1 {
+    font-size: 1.7rem;
+  }
+  .bar .duel {
+    font-size: 1.5rem;
+  }
+  .bar .duel span[aria-hidden] {
+    min-width: 2rem;
   }
 }

@@ -5,12 +5,13 @@ import { defaultLook, type PlayerLook } from '@shared/cosmetics';
 import type { InputBits } from '@shared/input';
 import type { PlayerResult } from '@shared/types';
 import { t, tr } from '../i18n';
-import { settings } from '../store';
+import { progress, settings } from '../store';
 import { guardAudio, type Engine, type RendererLike } from './engine';
 import { openGhost } from './ghost';
 import { Hud } from './hud/Hud';
 import { HudModel } from './hud/model';
 import { wornMask } from './hud/paint';
+import { teaches } from './hud/tips';
 import { bindLiveInput, createInput, type GameInput } from './input';
 import { PauseMenu } from './PauseMenu';
 import { Runner, startQuality } from './runner';
@@ -32,8 +33,6 @@ export interface GameScreenProps {
 
 /** Au-delà, l'image a sauté (onglet, mise en veille) : inutile de rattraper. */
 const MAX_FRAME = 250;
-/** Les commandes sont rappelées dans les premiers niveaux des docks. */
-const TEACH_UNTIL = 3;
 
 /** Le fantôme porte la moto du chrono, et la tenue neutre d'un inconnu. */
 const ghostLook = (g: GhostData): PlayerLook => ({ ...defaultLook(0), bike: g.bikes[0], name: g.names[0] ?? '', paint: 4, accent: 5, suit: 4, suitAccent: 5 });
@@ -151,11 +150,17 @@ export function GameView(props: GameScreenProps & { engine: Engine }) {
         } else setMenu(true);
       } else runner.settle();
     };
+    // une autre fenêtre prend le clavier sans cacher le jeu (second écran, alerte du système) : la moto roulerait seule
+    const onBlur = () => {
+      if (!net && !session.over) setMenu(true);
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
     return () => {
       cancelAnimationFrame(raf);
       ticker?.terminate();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
     };
   }, [runner, net]);
 
@@ -252,7 +257,8 @@ export function GameView(props: GameScreenProps & { engine: Engine }) {
   }, [held, net, audio]);
 
   const mate = session.looks[1 - session.local[0]]?.name ?? '';
-  const teach = session.level.world === 'docks' && session.level.index <= TEACH_UNTIL;
+  // figé au départ : la fin d'un niveau ne doit pas changer l'écran sous les yeux
+  const teach = useMemo(() => teaches(session.level, progress.peek()), [session]);
   return (
     <div
       ref={root}

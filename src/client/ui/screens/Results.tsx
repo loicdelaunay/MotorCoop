@@ -10,7 +10,7 @@ import { Bike } from '../Bike';
 import { ContainerSign } from '../ContainerSign';
 import { nextLevel, outcome, preparing, restartFrom, select, sending, startLevel, type Outcome, type UnlockedItem } from '../flow';
 import { Medal } from '../icons';
-import { Btn, Screen } from '../kit';
+import { Btn, Screen, Scroll } from '../kit';
 import { audio } from '../modules';
 import { backTo, go } from '../nav';
 import { mate, roomView, setReady } from '../roomflow';
@@ -42,7 +42,8 @@ function headline(o: Outcome): ComponentChildren {
 
 /** Ce qu'il reste à gagner, ou ce qu'on vient de battre : une seule ligne, la plus utile. */
 function RecordLine({ o }: { o: Outcome }) {
-  if (o.ticks < 0) return <p>{t('result.dnf.tip')}</p>;
+  // un final perdu par le délai : le premier arrivé croirait à un bug si on ne lui rappelait pas la règle
+  if (o.ticks < 0) return <p>{t(o.winner !== null && o.level.kind === 'mixed' ? 'result.dnf.both' : 'result.dnf.tip')}</p>;
   const target = o.medal === 'gold' ? null : o.medal === 'silver' ? 'gold' : o.medal === 'bronze' ? 'silver' : 'bronze';
   return (
     <p class="record">
@@ -159,7 +160,7 @@ function Next({ o }: { o: Outcome }) {
     <div class="next">
       <p class="why" role="status">
         <span class={`lamp ${other.ready ? 'on' : 'wait'}`} />
-<span>{status}</span>
+        <span>{status}</span>
       </p>
       {v.me === 0 && next && !mine?.ready && (
         <Btn
@@ -211,6 +212,7 @@ export function Results() {
   }, [o]);
   if (!o) return null;
   const duo = o.looks.length > 1;
+  const team = duo && o.level.kind !== 'race';
   const sign = o.ticks < 0 ? t('result.sign.dnf') : formatTicks(o.ticks);
   return (
     <Screen name="results" label={t('result.title')}>
@@ -234,7 +236,7 @@ export function Results() {
           ))}
         </div>
         <div class={`verdict${hit ? ' hit' : ''}`}>
-          <ContainerSign text={sign} color={TOLE[o.level.world]} ink="#e3e6de" seed={19} ratio={2.7} tilt={-0.8} size={0.6} marks={[tr(o.level.name)]} />
+          <ContainerSign text={sign} color={TOLE[o.level.world]} ink="#e3e6de" seed={19} ratio={2.7} tilt={-0.8} size={0.6} room={o.medal ? 0.25 : 0} marks={[tr(o.level.name)]} />
           {o.medal && (
             <div class="medal-drop" aria-hidden="true">
               {medals ? <span class={`medal medal-pic is-${o.medal}`} style={{ backgroundImage: `url("${medals}")` }} /> : <Medal kind={o.medal} />}
@@ -248,19 +250,22 @@ export function Results() {
         </div>
       </div>
       <div class="results-side">
-        <DuelScore />
-        <h1>{headline(o)}</h1>
-        <p class="sr">
-          {t('result.time')} : {sign}. {t(o.medal ? `result.${o.medal}` : 'result.noMedal')}
-        </p>
-        {joke(o) && <p class="joke">{joke(o)}</p>}
-        {(o.winner === 0 || o.winner === 1) && o.results[1 - o.winner].ticks >= 0 && (
-          <p class="num quiet">{t('result.gap', { gap: secs(o.results[1 - o.winner].ticks - o.results[o.winner].ticks), name: o.looks[1 - o.winner].name })}</p>
-        )}
-        {!duo && o.ticks >= 0 && <p>{t(o.results[0].faults === 0 ? 'result.clean' : o.results[0].faults === 1 ? 'result.fault1' : 'result.faults', { n: o.results[0].faults })}</p>}
-        <RecordLine o={o} />
-        <Unlocked o={o} />
-        <Sending />
+        <Scroll class="results-text">
+          <DuelScore />
+          <h1>{headline(o)}</h1>
+          {/* en course à deux, chaque temps est déjà écrit sous sa moto */}
+          <p class={o.ticks >= 0 && (!duo || team) ? 'result-time num' : 'sr'}>
+            {o.ticks >= 0 && t(team ? 'result.time.team' : 'result.time', { t: sign })} {t(o.medal ? `result.${o.medal}` : 'result.noMedal')}
+          </p>
+          {joke(o) && <p class="joke">{joke(o)}</p>}
+          {(o.winner === 0 || o.winner === 1) && o.results[1 - o.winner].ticks >= 0 && (
+            <p class="result-gap num quiet">{t('result.gap', { gap: secs(o.results[1 - o.winner].ticks - o.results[o.winner].ticks), name: o.looks[1 - o.winner].name })}</p>
+          )}
+          {!duo && o.ticks >= 0 && <p>{t(o.results[0].faults === 0 ? 'result.clean' : o.results[0].faults === 1 ? 'result.fault1' : 'result.faults', { n: o.results[0].faults })}</p>}
+          <RecordLine o={o} />
+          <Unlocked o={o} />
+          <Sending />
+        </Scroll>
         <Next o={o} />
       </div>
     </Screen>

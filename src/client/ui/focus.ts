@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { KeyGate } from './keygate';
 
 /**
  * Déplacement du focus au clavier et à la manette : on va vers l'élément le plus proche dans la direction
@@ -81,6 +82,10 @@ export function move(dir: Dir): boolean {
   return true;
 }
 
+const gate = new KeyGate();
+/** Rend les menus sourds pendant `ms` : clavier, manette, souris et doigt. */
+export const hush = (ms: number): void => gate.hush(performance.now(), ms);
+
 const isText = (e: Element | null): e is HTMLInputElement =>
   e instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(e.type);
 const isRange = (e: Element | null): e is HTMLInputElement => e instanceof HTMLInputElement && e.type === 'range';
@@ -102,6 +107,26 @@ export function startMenuInput(h: MenuHooks): void {
     if (document.activeElement !== before) h.sound('move');
   };
 
+  // en capture et avant tous les autres : ce qui est retenu ici n'existe pour personne
+  for (const type of ['keydown', 'keyup'] as const)
+    window.addEventListener(
+      type,
+      (e) => {
+        if (!h.active() || e.ctrlKey || e.metaKey || e.altKey || !gate.drops(e, performance.now())) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
+  window.addEventListener(
+    'click',
+    (e) => {
+      if (!h.active() || !gate.quiet(performance.now())) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
   window.addEventListener('pointerdown', () => mark('pointer'), { capture: true, passive: true });
   window.addEventListener('keydown', (e) => {
     if (!h.active() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -158,7 +183,7 @@ export function startMenuInput(h: MenuHooks): void {
     padPresent.value = pads.length > 0;
     if (!pads.length) return;
     raf = requestAnimationFrame(poll);
-    const on = h.active();
+    const on = h.active() && !gate.quiet(performance.now());
     for (const p of pads) {
       const k = (n: string) => `${p.index}:${n}`;
       const b = (i: number) => p.buttons[i]?.pressed === true;

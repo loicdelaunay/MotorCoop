@@ -1,9 +1,10 @@
 import { signal } from '@preact/signals';
-import { COUNTDOWN_TICKS, RACE_GRACE_TICKS, RESET_HOLD_TICKS } from '../../../shared/sim/sim';
+import { COUNTDOWN_TICKS, graceTicks, RESET_HOLD_TICKS } from '../../../shared/sim/sim';
 import { TICK_RATE, type LevelDef, type SimEvent, type WorldView } from '../../../shared/types';
 import type { GhostRunner } from '../ghost';
 import { Course } from './course';
 import { duelOn, noticeFor, type NoticeSpec } from './notices';
+import { sectionTips } from './tips';
 
 export type Lane = 'center' | 'left' | 'right';
 export interface Notice extends NoticeSpec {
@@ -21,6 +22,8 @@ export interface RiderHud {
   /** ticks de course à l'arrivée, -1 sinon */
   finish: number;
 }
+/** Consigne de section : celle qu'écrit le niveau, ou un texte du jeu. */
+export type Tip = { label: { fr: string; en: string } } | { key: string };
 
 /** Le compte à rebours reste affiché un court instant sur « Go ! ». */
 const GO_TICKS = 48;
@@ -31,6 +34,10 @@ const HELP_TICKS = COUNTDOWN_TICKS + 6 * TICK_RATE;
 const HOLD_SHOWN = 14;
 /** Écarts recalculés dix fois par seconde : des mètres qui défilent à 60 Hz sont illisibles. */
 const GAP_EVERY = 6;
+/** Une consigne se lit en roulant : large. */
+const TIP_TICKS = 7 * TICK_RATE;
+/** Au-delà, l'équipe cherche : une aide de plus, puis une autre après le même délai. */
+const STUCK_TICKS = 40 * TICK_RATE;
 
 /**
  * État du HUD, dérivé des vues de la simulation. Les valeurs discrètes sont des signaux (Preact ne
@@ -53,6 +60,8 @@ export class HudModel {
   readonly swapped = signal(false);
   /** remise en place de la section, 0..1 par joueur */
   readonly hold = signal<number[]>([]);
+  /** entraide : quoi faire dans la section où l'on entre, ou où l'on piétine */
+  readonly tip = signal<Tip | null>(null);
 
   /** avancement 0..1 du chiffre affiché : son animation suit la simulation, pas l'horloge du navigateur */
   countPhase = 0;
@@ -68,6 +77,10 @@ export class HudModel {
   private seq = 0;
   private gapTick = -GAP_EVERY;
   private faults: number[] = [];
+  private section = -1;
+  private sectionTick = COUNTDOWN_TICKS;
+  private tipsTold = 0;
+  private tipEnd = 0;
   private readonly coop: boolean;
 
   constructor(
@@ -104,13 +117,14 @@ export class HudModel {
     if (done === n) this.ticks = last;
     else if (!cur.over) this.ticks = race;
     const waiting = done > 0 && done < n && !cur.over && this.level.kind !== 'coop';
-    this.left.value = waiting ? Math.max(0, Math.ceil((RACE_GRACE_TICKS - (race - first)) / TICK_RATE)) : -1;
+    this.left.value = waiting ? Math.max(0, Math.ceil((graceTicks(this.level.kind) - (race - first)) / TICK_RATE)) : -1;
 
     this.progress = cur.bikes.map((b) => this.course.at(b));
     this.ghostProgress = this.ghost ? this.course.at(this.ghost.at(cur.tick)) : -1;
 
     this.updateRiders(cur);
     this.updateHold(cur);
+    this.updateTip(cur, events, done > 0);
     this.updateNotices(cur, events);
     for (const p of this.painters) p();
   }
@@ -144,12 +158,38 @@ export class HudModel {
 
   private updateHold(cur: WorldView): void {
     if (!this.coop) return;
+    // dans le sprint d'un final, la remise en place est coupée (voir Sim.canReset) : pas de jauge trompeuse
+    const sprint = duelOn(this.level.kind, cur.teamCheckpoint, this.level.checkpoints.length);
     const next = cur.bikes.map((_, i) => {
-      const h = this.local.includes(i) && cur.countdown === 0 ? this.respawnHeld(i) : 0;
+      const h = !sprint && this.local.includes(i) && cur.countdown === 0 ? this.respawnHeld(i) : 0;
       return h > HOLD_SHOWN && h <= RESET_HOLD_TICKS ? (h - HOLD_SHOWN) / (RESET_HOLD_TICKS - HOLD_SHOWN) : 0;
     });
     const old = this.hold.peek();
     if (next.some((h, i) => h !== (old[i] ?? 0))) this.hold.value = next;
+  }
+
+  private updateTip(cur: WorldView, events: SimEvent[], arriving: boolean): void {
+    if (!this.coop) return;
+    const say = (tip: Tip | null) => {
+      this.tip.value = tip;
+      this.tipEnd = cur.tick + TIP_TICKS;
+    };
+    const sprint = () => duelOn(this.level.kind, this.section, this.level.checkpoints.length);
+    if (cur.teamCheckpoint !== this.section) {
+      this.section = cur.teamCheckpoint;
+      this.sectionTick = cur.tick;
+      this.tipsTold = 0;
+      const label = this.level.checkpoints[this.section]?.label;
+      return say(sprint() ? { key: 'hud.tip.sprint' } : label ? { label } : null);
+    }
+    if (this.tip.peek() && (cur.tick >= this.tipEnd || arriving)) this.tip.value = null;
+    // une section remise en place : on laisse le temps de réessayer
+    if (events.some((e) => e.type === 'reset')) this.sectionTick = cur.tick;
+    // dans le sprint d'un final, plus rien à résoudre et plus de remise en place
+    if (arriving || cur.tick - this.sectionTick < STUCK_TICKS || sprint()) return;
+    const tips = sectionTips(this.level, this.section);
+    say({ key: tips[this.tipsTold++ % tips.length] });
+    this.sectionTick = cur.tick;
   }
 
   private updateNotices(cur: WorldView, events: SimEvent[]): void {

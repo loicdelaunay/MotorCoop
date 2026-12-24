@@ -6,6 +6,7 @@ import type { InputDevices, PlayerDevice } from './input';
 import { listPads } from './input/gamepad';
 import { keyLabel } from './input/keyboard';
 import { MenuPad, type MenuAction } from './menu-pad';
+import { KeyHelp } from './hud/KeyHelp';
 import { brush } from './hud/paint';
 import type { LevelDef } from '@shared/types';
 
@@ -191,6 +192,13 @@ export function PauseMenu(props: {
             </button>
           )}
         </div>
+        {/* au tactile, les boutons portent déjà leur nom : rien à rappeler */}
+        {props.devices.players.some((d) => d.kind !== 'touch') && (
+          <div class="mg-pause-keys">
+            <h2>{t('hud.controls')}</h2>
+            <KeyHelp devices={props.devices} flip={false} />
+          </div>
+        )}
       </div>
     </div>
   );

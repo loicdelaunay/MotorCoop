@@ -17,7 +17,8 @@ import { counts, isUnlocked, levelOpen } from '@shared/progress';
 import type { LevelDef, Medal, PlayerResult } from '@shared/types';
 import type { GameSession } from '../game/session';
 import { lang, t } from '../i18n';
-import { looks, progress, recordResult, setLook } from '../store';
+import { looks, progress, recordResult, setLook, syncProgress } from '../store';
+import { hush } from './focus';
 import { fullscreenOnPhone } from './fullscreen';
 import { toast, toastText } from './kit';
 import { backTo, go, route, setGuard, swap } from './nav';
@@ -25,6 +26,7 @@ import { forgetScores, ScoreError, submit } from './api';
 import { loadBest, saveBest } from './records';
 import { closeRoom, installRoom, room, roomGuest, roomLeaveLevel, roomRestart } from './roomflow';
 import { audio, loadFaces, loadGame } from './modules';
+import { keptTicks, winnerOf } from './verdict';
 
 /** Le fil du jeu : qui joue, quel niveau, quelle partie en cours, quel résultat. Les écrans ne font que lire. */
 export type Mode = 'solo' | 'local' | 'net';
@@ -107,6 +109,7 @@ function retire(m: Match | null): void {
 
 /** Ouvre l'écran de jeu sur une session prête (locale, ou donnée par le salon). */
 export function openMatch(session: GameSession, m: Mode, ghost: GhostData | null, how: 'push' | 'replace'): void {
+  bank(match.peek());
   retire(match.peek());
   batch(() => {
     if (session.level.id !== selectedId.value) select(session.level.id);
@@ -171,36 +174,29 @@ const ITEMS: UnlockedItem[] = [
 export const ruleOf = (i: UnlockedItem) => (UNLOCKS[i.slot] as Record<string, (typeof UNLOCKS)['bike']['puce']>)[i.id];
 const owned = () => new Set(ITEMS.filter((i) => isUnlocked(ruleOf(i), counters.peek())).map((i) => `${i.slot}/${i.id}`));
 
-/** Temps qui compte : en course, le mien (ou le meilleur des deux sur le même écran) ; sinon le dernier arrivé. */
-function keptTicks(level: LevelDef, m: Mode, local: number[], r: PlayerResult[]): number {
-  if (r.length === 1) return r[0].ticks;
-  if (level.kind !== 'race') return r.some((x) => x.ticks < 0) ? -1 : Math.max(...r.map((x) => x.ticks));
-  const mine = (m === 'net' ? local : [0, 1]).map((i) => r[i].ticks).filter((x) => x >= 0);
-  return mine.length ? Math.min(...mine) : -1;
+interface Raw {
+  results: PlayerResult[];
+  tracks: InputBits[][];
 }
-function winnerOf(level: LevelDef, r: PlayerResult[]): Outcome['winner'] {
-  if (r.length < 2 || level.kind === 'coop') return null;
-  const [a, b] = r.map((x) => (x.ticks < 0 ? Infinity : x.ticks));
-  return a === b ? (a === Infinity ? null : 'tie') : a < b ? 0 : 1;
-}
+const readOut = (m: Match): Raw => ({ results: m.session.results(), tracks: m.session.tracks() });
 
-export function finishMatch(r: { results: PlayerResult[]; tracks: InputBits[][] }): void {
-  const m = match.value;
-  if (!m) return;
+/** Enregistre tout ce que cette partie a décidé : record, médaille, point du duel, fantôme. */
+function settle(m: Match, r: Raw): Outcome {
   const { level, looks: who, faces, local } = m.session;
-  const ticks = keptTicks(level, m.mode, local, r.results);
+  const ticks = keptTicks(level.kind, local, r.results);
+  syncProgress();
   const before = progress.value[level.id]?.best ?? -1;
   const had = owned();
   const rec = recordResult(level, ticks);
   const now = owned();
-  const winner = winnerOf(level, r.results);
+  const winner = winnerOf(level.kind, r.results);
   if (winner === 0 || winner === 1) {
     const next: [number, number] = [...duel.value];
     next[winner]++;
     duel.value = next;
   }
   if (m.mode === 'solo' && ticks >= 0) saveBest(level, who[0], r.tracks[0], ticks);
-  outcome.value = {
+  return {
     level,
     mode: m.mode,
     looks: [...who],
@@ -213,25 +209,58 @@ export function finishMatch(r: { results: PlayerResult[]; tracks: InputBits[][] 
     winner,
     unlocked: ITEMS.filter((i) => now.has(`${i.slot}/${i.id}`) && !had.has(`${i.slot}/${i.id}`)),
   };
-  void send(level, m.mode, who, r.tracks, ticks);
+}
+
+export function finishMatch(r: Raw): void {
+  const m = match.value;
+  if (!m) return;
+  const { level, local, looks: who, ended } = m.session;
+  // l'autre a rechargé sa page ou perdu la connexion : une partie interrompue n'est pas une partie ratée
+  if (ended && keptTicks(level.kind, local, r.results) < 0) {
+    toast(t(ended === 'peer-left' ? 'play.mateQuit' : 'play.cut', { name: who[1 - local[0]].name }));
+    return backTo('map');
+  }
+  const o = settle(m, r);
+  outcome.value = o;
+  void send(o, r.tracks);
   swap('results');
 }
 
+/**
+ * Partie quittée ou relancée avant son écran de résultats : une arrivée reste acquise, sinon il suffirait
+ * au perdant de partir pendant le délai d'arrivée pour effacer la course de l'autre.
+ */
+function bank(m: Match | null): void {
+  if (!m) return;
+  const r = readOut(m);
+  if (r.results.some((x) => x.ticks >= 0)) void send(settle(m, r), r.tracks);
+}
+
+/** Le coéquipier est parti : si mon temps compte déjà, on montre le résultat, sinon retour à la carte. */
+function mateGone(): void {
+  const m = match.peek();
+  const r = m && readOut(m);
+  if (m && r && keptTicks(m.session.level.kind, m.session.local, r.results) >= 0) finishMatch(r);
+  else backTo('map');
+}
+
 /** Solo sur les courses, à deux ailleurs. En réseau, seul l'hôte envoie : une équipe = une ligne. */
-async function send(level: LevelDef, m: Mode, who: PlayerLook[], tracks: InputBits[][], ticks: number): Promise<void> {
-  const counts = ticks >= 0 && (level.kind === 'race' ? m === 'solo' : m === 'local' || (m === 'net' && !roomGuest.value));
-  sending.value = counts ? 'sending' : 'none';
+async function send(o: Outcome, tracks: InputBits[][]): Promise<void> {
+  const { level, mode: m } = o;
+  // ni une réponse tardive, ni une partie quittée ne doivent s'afficher sous un autre résultat
+  const show = (s: SendState) => {
+    if (outcome.peek() === o) sending.value = s;
+  };
+  const counts = o.ticks >= 0 && (level.kind === 'race' ? m === 'solo' : m === 'local' || (m === 'net' && !roomGuest.peek()));
+  show(counts ? 'sending' : 'none');
   if (!counts) return;
-  const mine = outcome.value;
-  let next: SendState;
   try {
-    next = { rank: (await submit(level, who, tracks)).rank };
+    const { rank } = await submit(level, o.looks, tracks);
+    show({ rank });
     forgetScores(level);
   } catch (e) {
-    next = e instanceof ScoreError && e.code === 'outdated' ? 'outdated' : 'failed';
+    show(e instanceof ScoreError && e.code === 'outdated' ? 'outdated' : 'failed');
   }
-  // une réponse tardive ne doit pas s'afficher sous un autre résultat
-  if (outcome.value === mine) sending.value = next;
 }
 
 /** Prochain niveau jouable après celui-ci, ou null en fin de campagne. */
@@ -245,8 +274,12 @@ export function nextLevel(l: LevelDef): LevelDef | null {
 export function installFlow(): void {
   setGuard((from, to) => {
     if (from === 'play' && to !== 'play') {
+      // aux résultats, le temps que la médaille tombe ; ailleurs, le temps de lâcher la touche
+      hush(to === 'results' ? 900 : 300);
       const m = match.value;
       match.value = null;
+      // vers les résultats, finishMatch a déjà tout enregistré
+      if (to !== 'results') bank(m);
       retire(m);
       // après le changement d'écran, sinon le salon croirait que c'est l'autre qui est parti
       if (m?.mode === 'net' && to !== 'results') queueMicrotask(roomLeaveLevel);
@@ -274,5 +307,6 @@ export function installFlow(): void {
     start: (s) => openMatch(s, 'net', null, 'push'),
     selected: () => selectedId.value,
     select,
+    mateGone,
   });
 }
