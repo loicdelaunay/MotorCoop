@@ -14,6 +14,7 @@ import { isDroppable, RELAY_BYTES_PER_S } from '../shared/net/frames';
 import {
   DEFAULT_STUN,
   GRACE_MS,
+  HOST_GRACE_MS,
   makeCode,
   MAX_MESSAGE,
   parseClientMsg,
@@ -27,6 +28,8 @@ import {
 export interface RoomLimits {
   /** une place reste réservée ce temps-là après une coupure */
   graceMs: number;
+  /** celle de l'hôte hors partie : il a pu quitter la page pour envoyer le code, et sans lui plus de salon */
+  hostGraceMs: number;
   /** délai pour dire « créer » ou « rejoindre » après la connexion */
   helloMs: number;
   /** intervalle des pings ; sans réponse au suivant, la connexion est considérée morte */
@@ -38,31 +41,40 @@ export interface RoomLimits {
   roomsPerAddress: number;
   /** essais de code ratés, par adresse et par minute : empêche de balayer les ~120 000 codes */
   badJoinsPerMinute: number;
+  /** les mêmes pour tout un bloc IPv6 /48 : un hébergeur en donne un entier, soit 65 536 « adresses » */
+  badJoinsPerBlock: number;
+  /** les mêmes pour tout le monde : contre un balayage réparti sur beaucoup d'adresses */
+  badJoinsTotal: number;
   /** messages par seconde et par connexion, et réserve pour les pointes */
   messagesPerS: number;
   messageBurst: number;
   bytesPerS: number;
   byteBurst: number;
-  /** octets en attente vers un joueur trop lent : au-delà, les entrées de jeu sont jetées… */
+  /** mémoire retenue pour un joueur trop lent, en octets : au-delà, les entrées de jeu sont jetées… */
   softBacklog: number;
-  /** …puis la connexion est coupée (il se reconnecte et la partie reprend) */
+  /** …puis la connexion est coupée (il se reconnecte et la partie reprend). Un gros envoi n'en a que 48 Ko en vol. */
   hardBacklog: number;
 }
 const DEFAULTS: RoomLimits = {
   graceMs: GRACE_MS,
+  hostGraceMs: HOST_GRACE_MS,
   helloMs: 8000,
   heartbeatMs: 5000,
   idleMs: 30 * 60_000,
   socketsPerAddress: 24,
   roomsPerAddress: 8,
   badJoinsPerMinute: 20,
+  badJoinsPerBlock: 60,
+  badJoinsTotal: 300,
   messagesPerS: 260,
   messageBurst: 800,
   bytesPerS: RELAY_BYTES_PER_S,
   byteBurst: 1024 * 1024,
   softBacklog: 48 * 1024,
-  hardBacklog: 1024 * 1024,
+  hardBacklog: 256 * 1024,
 };
+/** Mémoire prise par un message en attente en plus de son contenu (mesuré : ~590 octets pour une trame vide). */
+const MESSAGE_COST = 600;
 
 export interface RoomsOptions {
   /** chemin du WebSocket, avec ou sans le préfixe public : « /ws » accepte aussi « /moto-coop/ws » */
@@ -97,12 +109,19 @@ interface Conn {
   room: Room | null;
   seat: 0 | 1;
   alive: boolean;
+  /** partie en cours, selon son dernier ping */
+  busy: boolean;
+  /** messages pas encore remis au système */
+  pending: number;
   messages: Bucket;
   bytes: Bucket;
   hello: NodeJS.Timeout;
 }
 
-/** Seau à jetons : débit moyen borné, pointes courtes tolérées. */
+/**
+ * Seau à jetons : débit moyen borné, pointes courtes tolérées. Comme tout ce fichier, il compte avec
+ * performance.now() : Date.now() peut reculer (mise à l'heure du serveur) et viderait tous les seaux.
+ */
 class Bucket {
   private level: number;
   private at: number;
@@ -160,6 +179,9 @@ export function addressKey(raw: string): string {
   return `${full.slice(0, 4).map((h) => parseInt(h, 16).toString(16)).join(':')}::/64`;
 }
 
+/** Bloc /48 d'une adresse IPv6 regroupée par addressKey ; null en IPv4. */
+const blockKey = (address: string): string | null => (address.endsWith('/64') ? `${address.split(':').slice(0, 3).join(':')}::/48` : null);
+
 /**
  * Adresse du joueur. X-Forwarded-For se lit PAR LA FIN : chaque proxy y ajoute ce qu'il voit, le début
  * est écrit par le client et peut contenir n'importe quoi.
@@ -207,8 +229,16 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
   });
 
   // ───────────────────────── envoi ─────────────────────────
+  const backlog = (c: Conn): number => c.ws.bufferedAmount + c.pending * MESSAGE_COST;
+  /** Seul point de sortie : quoi qu'on lui destine, un joueur qui ne lit plus ne retient qu'une mémoire bornée. */
+  const push = (c: Conn, data: string | Buffer): void => {
+    if (c.ws.readyState !== WebSocket.OPEN) return;
+    if (backlog(c) > limits.hardBacklog) return c.ws.terminate();
+    c.pending++;
+    c.ws.send(data, { binary: typeof data !== 'string' }, () => c.pending--);
+  };
   const send = (c: Conn | null | undefined, m: ServerMsg): void => {
-    if (c?.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(m), noop);
+    if (c) push(c, JSON.stringify(m));
   };
   const reject = (c: Conn, e: RoomErrorCode): void => {
     send(c, { t: 'error', e });
@@ -232,6 +262,16 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
       }
     }
   };
+  /** Ferme le plus ancien salon où plus personne n'est connecté, passé le délai de simple coupure : on manque de place. */
+  const evict = (among: (r: Room) => boolean): boolean => {
+    const now = performance.now();
+    for (const r of rooms.values()) {
+      if (r.slots.some((s) => s?.conn) || now - r.lastActivity <= limits.graceMs || !among(r)) continue;
+      closeRoom(r, 'closed');
+      return true;
+    }
+    return false;
+  };
   /** Libère une place pour de bon. Sans hôte, plus de salon. */
   const vacate = (r: Room, seat: 0 | 1, gone: 'left' | 'timeout'): void => {
     const s = r.slots[seat];
@@ -242,7 +282,7 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
       s.conn.room = null;
       s.conn = null;
     }
-    r.lastActivity = Date.now();
+    r.lastActivity = performance.now();
     send(r.slots[seat === 0 ? 1 : 0]?.conn, { t: 'peer', id: s.id, on: false, gone });
     if (seat === 0) closeRoom(r, 'closed');
   };
@@ -258,7 +298,7 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
     clearTimeout(c.hello);
     s.conn = c;
     r.slots[seat] = s;
-    r.lastActivity = Date.now();
+    r.lastActivity = performance.now();
     c.room = r;
     c.seat = seat;
     const peer = r.slots[seat === 0 ? 1 : 0];
@@ -270,16 +310,30 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
       peer: peer ? { id: peer.id, on: peer.conn !== null } : null,
       stun,
       graceMs: limits.graceMs,
+      hostGraceMs: limits.hostGraceMs,
     });
     send(peer?.conn, { t: 'peer', id: s.id, on: true });
   };
   const newSlot = (): Slot => ({ id: nextId++, token: randomBytes(18).toString('base64url'), conn: null, timer: null });
 
+  /** Compteurs d'essais ratés qui concernent cette adresse. */
+  const brakes = (address: string): [key: string, perMinute: number][] => {
+    const list: [string, number][] = [
+      [address, limits.badJoinsPerMinute],
+      ['total', limits.badJoinsTotal],
+    ];
+    const block = blockKey(address);
+    if (block) list.push([block, limits.badJoinsPerBlock]);
+    return list;
+  };
+  const braked = (address: string): boolean => brakes(address).some(([key]) => badJoins.get(key)?.empty(performance.now()));
   const missed = (c: Conn): void => {
-    const now = Date.now();
-    let b = badJoins.get(c.address);
-    if (!b) badJoins.set(c.address, (b = new Bucket(limits.badJoinsPerMinute / 60, limits.badJoinsPerMinute, now)));
-    b.take(1, now);
+    const now = performance.now();
+    for (const [key, perMinute] of brakes(c.address)) {
+      let b = badJoins.get(key);
+      if (!b) badJoins.set(key, (b = new Bucket(perMinute / 60, perMinute, now)));
+      b.take(1, now);
+    }
     reject(c, 'not-found');
   };
 
@@ -291,25 +345,24 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
     }
     switch (m.t) {
       case 'create': {
-        if (rooms.size >= maxRooms) return reject(c, 'busy');
-        let mine = 0;
-        for (const r of rooms.values()) if (r.address === c.address) mine++;
-        if (mine >= limits.roomsPerAddress) return reject(c, 'limit');
+        const mine = (r: Room) => r.address === c.address;
+        if ([...rooms.values()].filter(mine).length >= limits.roomsPerAddress && !evict(mine)) return reject(c, 'limit');
+        if (rooms.size >= maxRooms && !evict(() => true)) return reject(c, 'busy');
         let code: string;
         do code = makeCode(randomInt);
         while (rooms.has(code));
-        const r: Room = { code, version: m.v, address: c.address, slots: [null, null], lastActivity: Date.now() };
+        const r: Room = { code, version: m.v, address: c.address, slots: [null, null], lastActivity: performance.now() };
         rooms.set(code, r);
         return takeSeat(c, r, 0, newSlot());
       }
       case 'join': {
-        // le compteur d'essais s'applique avant la recherche : la réponse ne révèle rien à qui balaie
-        if (badJoins.get(c.address)?.empty(Date.now())) return reject(c, 'rate');
+        const { token } = m;
         const r = rooms.get(m.code);
+        const seat = !r || token === undefined ? -1 : r.slots.findIndex((s) => s !== null && sameToken(s.token, token));
+        // le frein passe avant toute réponse, qui ne révèle donc rien à qui balaie ; un jeton valable, lui, ne se devine pas
+        if (seat < 0 && braked(c.address)) return reject(c, 'rate');
         if (!r) return missed(c);
         if (r.version !== m.v) return reject(c, 'version');
-        const token = m.token;
-        const seat = token === undefined ? -1 : r.slots.findIndex((s) => s !== null && sameToken(s.token, token));
         if (seat >= 0) {
           // page rechargée : même place, mais tout est à renégocier, donc nouvel identifiant
           const fresh = newSlot();
@@ -324,15 +377,18 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
       case 'resume': {
         const r = rooms.get(m.code);
         const seat = r ? r.slots.findIndex((s) => s !== null && sameToken(s.token, m.token)) : -1;
-        if (!r || seat < 0) return missed(c);
+        // pas compté comme un essai de code : la réponse est la même que le salon existe ou non, et après un
+        // redémarrage du serveur toutes les parties en cours passent par ici d'un coup
+        if (!r || seat < 0) return reject(c, 'not-found');
         return takeSeat(c, r, seat as 0 | 1, r.slots[seat]!);
       }
       case 'signal':
         if (!c.room) return reject(c, 'invalid');
-        c.room.lastActivity = Date.now();
+        c.room.lastActivity = performance.now();
         return send(other(c)?.conn, { t: 'signal', d: m.d });
       case 'ping':
-        if (c.room && m.busy) c.room.lastActivity = Date.now();
+        c.busy = m.busy;
+        if (c.room && m.busy) c.room.lastActivity = performance.now();
         return send(c, { t: 'pong' });
       case 'leave':
         if (c.room) vacate(c.room, c.seat, 'left');
@@ -342,20 +398,17 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
 
   const onBinary = (c: Conn, data: Buffer): void => {
     if (!c.room) return reject(c, 'invalid');
-    c.room.lastActivity = Date.now();
+    c.room.lastActivity = performance.now();
     const to = other(c)?.conn;
-    if (data.length === 0 || !to || to.ws.readyState !== WebSocket.OPEN) return;
-    const backlog = to.ws.bufferedAmount;
-    if (backlog > limits.softBacklog && isDroppable(data[0])) return;
-    if (backlog > limits.hardBacklog) return to.ws.terminate();
-    to.ws.send(data, { binary: true }, noop);
+    if (data.length === 0 || !to || (backlog(to) > limits.softBacklog && isDroppable(data[0]))) return;
+    push(to, data);
   };
 
   const onMessage = (c: Conn, raw: RawData, isBinary: boolean): void => {
     // déjà refusé : on n'écoute plus ce qui reste dans le tuyau
     if (c.ws.readyState !== WebSocket.OPEN) return;
     const data = raw as Buffer;
-    const now = Date.now();
+    const now = performance.now();
     c.alive = true;
     if (!c.messages.take(1, now) || !c.bytes.take(data.length, now)) return reject(c, 'rate');
     if (isBinary) return onBinary(c, data);
@@ -375,19 +428,23 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
     c.room = null;
     if (!r || !s || s.conn !== c) return;
     s.conn = null;
+    r.lastActivity = performance.now();
     send(r.slots[c.seat === 0 ? 1 : 0]?.conn, { t: 'peer', id: s.id, on: false });
-    s.timer = setTimeout(() => vacate(r, c.seat, 'timeout'), limits.graceMs);
+    // en partie, c'est plus court : son coéquipier attend devant un écran figé
+    s.timer = setTimeout(() => vacate(r, c.seat, 'timeout'), c.seat === 0 && !c.busy ? limits.hostGraceMs : limits.graceMs);
     s.timer.unref();
   };
 
   const accept = (ws: WebSocket, address: string): void => {
-    const now = Date.now();
+    const now = performance.now();
     const c: Conn = {
       ws,
       address,
       room: null,
       seat: 0,
       alive: true,
+      busy: false,
+      pending: 0,
       messages: new Bucket(limits.messagesPerS, limits.messageBurst, now),
       bytes: new Bucket(limits.bytesPerS, limits.byteBurst, now),
       hello: setTimeout(() => reject(c, 'invalid'), limits.helloMs),
@@ -437,7 +494,7 @@ export function attachRooms(server: Server, o: RoomsOptions): { close(): void; s
       c.alive = false;
       if (c.ws.readyState === WebSocket.OPEN) c.ws.ping(noop);
     }
-    const now = Date.now();
+    const now = performance.now();
     for (const r of rooms.values()) if (now - r.lastActivity > limits.idleMs) closeRoom(r, 'expired');
     for (const [a, b] of badJoins) if (b.full(now)) badJoins.delete(a);
   }, limits.heartbeatMs);

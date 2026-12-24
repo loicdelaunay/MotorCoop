@@ -185,10 +185,20 @@ class Decor implements Actor {
           g.fillText(t, 12, px * 0.54);
           this.wear(s, g, w, px);
         });
-        // peint à même la façade quand le texte est sous la ligne du sol, sinon sur le mur du fond
+        // peint à même la façade quand le texte est sous la ligne du sol ; sinon une tôle sur pieds le porte,
+        // sans quoi les lettres flotteraient devant le fond
         const at = s.ground.inside(x, y + h / 2);
+        const W = (h * w) / px;
+        if (!at) {
+          const m = new Mold();
+          const metal = m.geo('metal');
+          metal.box(frame(x, y), -W / 2 - 0.3, -0.25, z + 0.03, W / 2 + 0.3, h + 0.2, z + 0.12, 0x78868d, 2.4);
+          const floor = s.ground.below(x, y);
+          if (y - floor < 4) for (const u of [-1, 1]) strut(metal, x + u * (W / 2 - 0.2), floor, x + u * (W / 2 - 0.2), y - 0.25, z + 0.08, 0.07, 0x5a666c);
+          this.volume(s, m);
+        }
         const g = new Geo();
-        g.card(x - (h * w) / px / 2, y, (h * w) / px, h, at ? -0.83 : z, [0, 0, 1, 1], 0xffffff, { angle: d.angle });
+        g.card(x - W / 2, y, W, h, at ? -0.83 : z, [0, 0, 1, 1], 0xffffff, { angle: d.angle });
         this.card = new Body(s.scene, g, tex, { relief: 0, gloss: 0 }, true);
         s.cards.addChild(this.card.mesh);
         break;
@@ -325,7 +335,7 @@ class Decor implements Actor {
         // soudure : rafales irrégulières avec leur propre éclair
         const burst = Math.sin(s.time * 1.7 + x * 3) + Math.sin(s.time * 0.83 + x) > 0.35;
         if (on && burst) {
-          spark(s.glows, s.bank, x, y, 0.8, 0.9 + Math.random() * 0.5, 0xbfd8ff, 0.8);
+          spark(s.glows, s.bank, x, y, 0.8, s.flashes ? 0.9 + Math.random() * 0.5 : 1.1, 0xbfd8ff, s.flashes ? 0.8 : 0.5);
           for (let i = 0; i < 2; i++) if (Math.random() < s.dt * 45) s.dust.emit({ x, y, z: 0.7, vx: (Math.random() - 0.5) * 5, vy: Math.random() * 3.4, life: 0.5 + Math.random() * 0.6, size: 0.026, cell: 'streak', color: 0xffcf80, add: 1, gravity: 11, stretch: 0.11, bounce: 0.35 });
         }
         break;

@@ -23,7 +23,7 @@ const { loadConfig } = await import('../src/server/config');
 const { replay } = await import('../src/server/replay');
 const { Verifier } = await import('../src/server/verifier');
 const { levelHash } = await import('../src/shared/api');
-const { encodeTrack, mk } = await import('../src/shared/input');
+const { decodeTrack, encodeTrack, mk } = await import('../src/shared/input');
 const { LEVELS } = await import('../src/shared/levels');
 const { initPhysics, Sim } = await import('../src/shared/sim/sim');
 
@@ -84,3 +84,12 @@ it('refuse une équipe incomplète', async () => {
   // le second ne démarre jamais : arriver seul ne suffit pas
   expect(await send(LEVELS[0], [tracks[0], encodeTrack(new Array(900).fill(mk(0)))])).toEqual({ status: 422, json: { error: 'not-finished' } });
 });
+
+it('classe aussi deux amis qui prennent leur temps', async () => {
+  // douze minutes sur le quai, frein serré à moitié (à fond, il ferait reculer), avant de se décider
+  const wait = 12 * 3600;
+  const tracks = play(LEVELS[0], [0, 90]).tracks.map((t) => encodeTrack([...new Array(180 + wait).fill(mk(0, 0, 0.4)), ...decodeTrack(t).slice(180)]));
+  const r = await send(LEVELS[0], tracks, ['Léa', 'Tom']);
+  expect(r).toMatchObject({ status: 200, json: { rank: 2 } });
+  expect(r.json.ticks).toBeGreaterThan(wait);
+}, 60_000);

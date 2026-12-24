@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_PREDICT, type RollbackSession } from '../src/client/net/rollback';
 import { mk, NEUTRAL, type InputBits } from '../src/shared/input';
-import { initPhysics, Sim } from '../src/shared/sim/sim';
+import { encodeState } from '../src/shared/net/packets';
+import { initPhysics, Sim, type SimState } from '../src/shared/sim/sim';
 import type { LevelDef, SimEvent } from '../src/shared/types';
 import { testLevel } from './helpers';
-import { duel, LAN, playground, reckless, type Conditions, type Side } from './net-sim';
+import { duel, LAN, playground, reckless, rng, type Conditions, type Side } from './net-sim';
 
 beforeAll(() => initPhysics());
 let open: Side[] = [];
@@ -284,6 +285,87 @@ describe('coupures et écarts', () => {
     expect(s.ended).toBeNull();
     expect(sides[0].session.cur.tick).toBeGreaterThan(300);
     expect(s.net.stalled).toBe(false);
+  });
+
+  it('état de l’hôte falsifié : la partie s’arrête proprement au lieu de figer ou de planter l’onglet', () => {
+    // le tick est la première variable de la simulation
+    const lies: [string, (s: SimState, tick: number) => { tick?: number; hash?: number }][] = [
+      ['tick de départ très loin dans le passé', (s) => ((s.vars[0] = -1e15), {})],
+      ['tick de départ illisible', (s) => ((s.vars[0] = NaN), {})],
+      ['variable infinie', (s) => ((s.vars[s.vars.length - 1] = Infinity), {})],
+      ['annoncé au début de la partie', () => ({ tick: 1 })],
+      ['empreinte fausse', () => ({ hash: 1 })],
+    ];
+    for (const [what, lie] of lies) {
+      // à l'arrêt : la partie doit encore durer après 16 s
+      const { clock, sides } = start({ level: playground(), cond: LAN, play: () => NEUTRAL });
+      clock.run(16_000);
+      expect(sides[1].session.over).toBe(false);
+      const host = sides[0].session as unknown as { truth: Sim };
+      const state = host.truth.save();
+      const tick = host.truth.tick;
+      const told = { tick, hash: host.truth.hash(), ...lie(state, tick) };
+      sides[1].session.receiveState(encodeState({ match: 1, resync: 1, ...told, state }));
+      const t0 = performance.now();
+      clock.run(200);
+      expect(performance.now() - t0, what).toBeLessThan(3000);
+      expect(sides[1].session.ended, what).toBe('peer-lost');
+      expect(sides[1].session.results()).toHaveLength(2);
+    }
+  });
+
+  it('instantanés physiques abîmés : jamais d’exception à l’image, ni en quittant', () => {
+    const { clock, sides } = start({ level: playground(), cond: LAN, play: () => mk(0.4) });
+    clock.run(5000);
+    const host = sides[0].session as unknown as { truth: Sim };
+    const r = rng(12);
+    const survivors: Side[] = [];
+    for (let k = 0; k < 60; k++) {
+      const d = start({ level: playground(), cond: LAN, play: () => mk(0.4) });
+      d.clock.run(1500);
+      const state = host.truth.save();
+      state.vars[0] = 20;
+      for (let i = 0; i < 6; i++) state.phys[Math.floor(r() * state.phys.length)] ^= 1 << Math.floor(r() * 8);
+      const g = d.sides[1].session as unknown as { live: Sim };
+      // l'empreinte d'un tricheur est juste : elle est calculée sur l'état qu'il envoie
+      let hash = 0;
+      try {
+        g.live.load(state);
+        hash = g.live.hash();
+      } catch {
+        /* illisible : l'invité s'en apercevra aussi */
+      }
+      d.sides[1].session.receiveState(encodeState({ match: 1, resync: 1, tick: 20, hash, state }));
+      d.clock.run(600);
+      if (!d.sides[1].session.ended) survivors.push(d.sides[1]);
+      for (const s of d.sides) s.session.dispose();
+    }
+    expect(survivors.length).toBeLessThan(60);
+    // le moteur physique marche toujours pour la partie suivante
+    const after = start({ level: playground(), cond: LAN, play: () => mk(0.4) });
+    after.clock.run(5000);
+    expect(after.sides[1].session.cur.tick).toBeGreaterThan(200);
+  });
+
+  it('téléphone figé 21 s : la fin chez l’un met fin à la partie chez l’autre', () => {
+    const { clock, sides } = start({ level: playground(), cond: LAN, play: () => mk(0.3) });
+    clock.run(5000);
+    const [a, b] = sides;
+    b.paused = true;
+    a.out.cut = b.out.cut = true;
+    clock.run(21_500);
+    expect(a.session.ended).toBe('peer-lost');
+    // il se réveille : la connexion tient toujours, son coéquipier répond aux pings
+    b.paused = false;
+    a.out.cut = b.out.cut = false;
+    const pong = () => {
+      a.heardAt = b.heardAt = clock.now;
+      clock.after(400, pong);
+    };
+    pong();
+    clock.run(1000);
+    expect(b.session.ended).toBe('peer-lost');
+    expect(b.session.waiting).toBeNull();
   });
 
   it('sans commandes branchées, le pilote reste neutre', () => {

@@ -14,6 +14,7 @@ export interface VerifierOptions {
 
 interface Pending {
   job: ReplayJob;
+  cost: number;
   resolve: (r: VerifyOutcome) => void;
 }
 
@@ -43,7 +44,8 @@ export class Verifier {
 
   constructor(o: VerifierOptions = {}) {
     this.maxQueue = o.maxQueue ?? 16;
-    this.budgetMs = o.budgetMs ?? 40_000;
+    // une demi-heure à deux demande 20 à 35 s sur une machine déjà occupée
+    this.budgetMs = o.budgetMs ?? 60_000;
     this.idleMs = o.idleMs ?? 120_000;
   }
 
@@ -52,10 +54,22 @@ export class Verifier {
     return this.queue.length + (this.current ? 1 : 0);
   }
 
-  verify(job: Omit<ReplayJob, 'budgetMs'>): Promise<VerifyOutcome> {
-    if (this.closed || this.queue.length >= this.maxQueue) return Promise.resolve({ ok: false, reason: 'busy' });
+  /**
+   * `cost` : ce que ce visiteur a demandé récemment, cette partie comprise. La file sert d'abord ceux qui
+   * demandent le moins, et refuse les plus gourmands quand elle est pleine : la remplir de parties
+   * interminables ne ferme pas le classement aux autres. À égalité, le premier arrivé passe devant.
+   */
+  verify(job: Omit<ReplayJob, 'budgetMs'>, cost = 0): Promise<VerifyOutcome> {
+    if (this.closed) return Promise.resolve({ ok: false, reason: 'busy' });
+    if (this.queue.length >= this.maxQueue) {
+      const last = this.queue.at(-1);
+      if (!last || last.cost <= cost) return Promise.resolve({ ok: false, reason: 'busy' });
+      this.queue.pop();
+      last.resolve({ ok: false, reason: 'busy' });
+    }
     return new Promise((resolve) => {
-      this.queue.push({ job: { ...job, budgetMs: this.budgetMs }, resolve });
+      const after = this.queue.findLastIndex((p) => p.cost <= cost);
+      this.queue.splice(after + 1, 0, { job: { ...job, budgetMs: this.budgetMs }, cost, resolve });
       this.next();
     });
   }

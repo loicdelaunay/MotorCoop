@@ -132,13 +132,17 @@ describe('serveur construit', () => {
 
   it('démarre et s’arrête comme pm2 le demande', async () => {
     cpSync('deploy', join(app, 'deploy'), { recursive: true });
+    // les réglages sont à côté du jeu : l'archive de la version suivante ne peut pas les écraser
+    mkdirSync(join(tmp, 'motorcoop-data'));
+    writeFileSync(join(tmp, 'motorcoop-data/motorcoop.env'), '# mes réglages\nTRUST_PROXY=2\n  STUN_URLS = "stun:stun.exemple.fr:3478"\nPORT=9000\n\n');
     const { apps } = createRequire(import.meta.url)(join(app, 'deploy/ecosystem.config.cjs')) as { apps: [{ cwd: string; script: string; env: Record<string, string> }] };
     const { cwd, script, env } = apps[0];
+    expect(env).toMatchObject({ PORT: '9000', TRUST_PROXY: '2', STUN_URLS: 'stun:stun.exemple.fr:3478', HOST: '127.0.0.1' });
     const child = fork(join(cwd, script), { cwd, env: { ...env, PORT: String(await freePort()) }, silent: true });
     children.push(child);
     expect(await new Promise((done) => child.once('message', done))).toBe('ready');
     // les données sont à côté du jeu : remplacer le dossier du jeu ne les efface pas
-    expect(readdirSync(join(tmp, 'motorcoop-data')).sort()).toEqual(['ghosts', 'scores']);
+    expect(readdirSync(join(tmp, 'motorcoop-data')).sort()).toEqual(['ghosts', 'motorcoop.env', 'scores']);
     child.kill('SIGINT');
     expect(await new Promise((done) => child.once('exit', done))).toBe(0);
   });
@@ -173,10 +177,12 @@ describe('serveur construit', () => {
 
 // ───────────────────────── derrière nginx ─────────────────────────
 const nginx = process.env.NGINX_BIN ?? ['/usr/sbin/nginx', '/usr/bin/nginx', '/usr/local/sbin/nginx'].find((p) => existsSync(p));
-/** Configuration livrée, avec le port du test ; strip = variante où nginx retire le préfixe. */
+/** Configuration livrée, avec les ports du test ; strip = variante où nginx retire le préfixe. */
 const siteConf = (backend: number, strip: boolean): string =>
   readFileSync('deploy/nginx-moto-coop.conf', 'utf8')
     .replaceAll('proxy_pass http://127.0.0.1:8787;', `proxy_pass http://127.0.0.1:${backend}${strip ? '/' : ''};`)
+    // comme le fichier le demande quand le site ne répond pas en 443
+    .replaceAll('Host $host;', 'Host $host:$server_port;')
     // « location = /moto-coop/ws » avec une barre donnerait « / » : dans cette variante on nomme la cible
     .replace(`proxy_pass http://127.0.0.1:${backend}/;\n    proxy_http_version 1.1;\n    proxy_set_header Upgrade`, `proxy_pass http://127.0.0.1:${backend}/ws;\n    proxy_http_version 1.1;\n    proxy_set_header Upgrade`);
 
@@ -193,7 +199,7 @@ http {
   access_log off; gzip on; gzip_types *;
   client_body_temp_path ${dir}/b; proxy_temp_path ${dir}/p; fastcgi_temp_path ${dir}/f; uwsgi_temp_path ${dir}/u; scgi_temp_path ${dir}/s;
   server {
-    listen 127.0.0.1:${port};
+    listen 127.0.0.1:${port}; server_name moto.test;
     add_header Content-Security-Policy "default-src 'none'";
     location / { return 200 "autre application"; }
     location ~* \\.(js|css|mp3|webp)$ { return 418; }
@@ -242,6 +248,15 @@ async function fakeNginx(backend: number, strip: boolean): Promise<number> {
   return (s.address() as AddressInfo).port;
 }
 
+const rawGet = (port: number, text: string): Promise<string> =>
+  new Promise((done, fail) => {
+    let out = '';
+    const c = connect(port, '127.0.0.1', () => c.write(text));
+    c.on('data', (d) => (out += d));
+    c.on('error', fail);
+    c.on('close', () => done(out));
+  });
+
 /** Ouvre un salon ou le rejoint, et rend le premier message du serveur. */
 const room = (port: number, hello: object, origin?: string): Promise<{ ws: WebSocket; first: { t: string; code: string; me: number } }> =>
   new Promise((done, fail) => {
@@ -259,6 +274,8 @@ describe(`derrière ${nginx ? 'nginx' : 'un proxy qui imite nginx'}`, () => {
       const site = `http://127.0.0.1:${port}`;
 
       expect(await (await fetch(`${site}/`)).text()).toBe('autre application');
+      // en HTTP/3 nginx ne connaît pas d'en-tête Host, comme ici en HTTP/1.0 : le jeu doit répondre quand même
+      if (nginx) expect(await rawGet(port, 'GET /moto-coop/ HTTP/1.0\r\n\r\n')).toMatch(/^HTTP\/1\.1 200 OK[^]*wss:\/\/moto\.test:/);
       const bare = await fetch(`${site}/moto-coop?salon=BCDF`, { redirect: 'manual' });
       expect(bare.status).toBe(301);
       expect(new URL(bare.headers.get('location')!, site).href).toBe(`${site}/moto-coop/?salon=BCDF`);

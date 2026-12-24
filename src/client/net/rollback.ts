@@ -86,6 +86,8 @@ const SILENT_MS = 1500;
 const LOST_MS = 20_000;
 const AWAY_MS = 120_000;
 const RESYNC_GAP_MS = 1000;
+/** Un état de l'hôte plus vieux que ça ne vient pas d'un réseau lent : le rattraper figerait l'écran. */
+const MAX_REPLAY = 10 * TICK_RATE;
 
 let warm = false;
 /**
@@ -181,6 +183,10 @@ export class RollbackSession implements GameSession {
   private overTick = 0;
   /** partie finie et coéquipier parti : `live` continue seule pour que les motos finissent de freiner */
   private adrift = false;
+  /** `truth` vient d'un état envoyé par l'hôte : il peut contenir n'importe quoi */
+  private foreign = false;
+  /** la simulation ne peut plus avancer : on garde la dernière image et les résultats */
+  private broken = false;
 
   /** `await initPhysics()` doit avoir eu lieu avant. */
   constructor(o: RollbackOptions) {
@@ -223,7 +229,24 @@ export class RollbackSession implements GameSession {
 
   // ───────────────────────── boucle ─────────────────────────
   update(dtMs: number): void {
-    if (this.final || this.ended) return;
+    if (this.final || this.ended || this.broken) return;
+    try {
+      this.run(dtMs);
+    } catch (e) {
+      // un état falsifié peut passer tous les contrôles puis faire échouer le moteur physique à chaque pas ;
+      // sans lui, une erreur ici est un vrai défaut, à laisser voir
+      if (!this.foreign) throw e;
+      this.halt(e);
+    }
+  }
+  /** L'état reçu de l'hôte est inutilisable et le nôtre a divergé : il n'y a plus de partie commune. */
+  private halt(why: unknown): void {
+    console.warn('[réseau] état de l’hôte refusé', why);
+    this.broken = true;
+    this.end('peer-lost');
+  }
+
+  private run(dtMs: number): void {
     const begin = performance.now();
     const now = this.now();
     if (!this.upSent) {
@@ -464,6 +487,8 @@ export class RollbackSession implements GameSession {
     this.ended = why;
     this.waiting = null;
     this.stalled = false;
+    // s'il se réveille maintenant, il attendrait deux minutes quelqu'un qui n'enverra plus rien
+    this.port.send({ t: 'ended', match: this.match });
   }
 
   /** Appelé par Room quand cet onglet est masqué ou revient. */
@@ -524,6 +549,9 @@ export class RollbackSession implements GameSession {
         return;
       case 'away':
         this.peerAway = m.on;
+        return;
+      case 'ended':
+        this.end('peer-lost');
     }
   }
 
@@ -556,14 +584,15 @@ export class RollbackSession implements GameSession {
     // s'il devance nos entrées reçues, on attend le prochain paquet : une piste ne doit pas avoir de trou
     this.pendingState = p;
   }
+  /** Lève si l'état est inutilisable ; update() arrête alors la partie. */
   private adopt(p: StatePacket): void {
     const shown = this.shown;
     this.pendingState = null;
-    try {
-      this.truth.load(p.state);
-    } catch {
-      return; // état illisible : la prochaine empreinte relancera l'échange
-    }
+    this.foreign = true;
+    // le tick de l'état est rejoué jusqu'à maintenant : un mensonge ici figerait l'onglet
+    if (p.tick < this.truth.tick - MAX_REPLAY || !p.state.vars.every(Number.isFinite)) throw new Error('état périmé ou illisible');
+    this.truth.load(p.state);
+    if (this.truth.tick !== p.tick || this.truth.hash() !== p.hash) throw new Error('état incohérent');
     this.resync = p.resync;
     this.forgetHashes();
     this.overTick = this.truth.over ? Math.max(1, Math.min(this.overTick || p.tick, p.tick)) : 0;
@@ -593,7 +622,13 @@ export class RollbackSession implements GameSession {
     this.finalTick = this.truth.tick;
     this.input = null;
     this.waiting = null;
-    this.live.free();
-    this.truth.free();
+    for (const sim of [this.live, this.truth]) {
+      try {
+        sim.free();
+      } catch (e) {
+        // moteur interrompu en plein calcul par un état falsifié : sa mémoire est perdue, pas le reste du jeu
+        if (!this.broken) throw e;
+      }
+    }
   }
 }

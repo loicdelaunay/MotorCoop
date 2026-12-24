@@ -1,7 +1,8 @@
 import RAPIER from '@dimforge/rapier2d-deterministic-compat';
 import { BIKES, GEO, type BikeSpec } from '../bikes';
-import { clamp, dcos, dsin, lerp, smooth, wrapAngle, PI, TAU } from '../detmath';
+import { clamp, datan2, dcos, dsin, lerp, smooth, wrapAngle, PI, TAU } from '../detmath';
 import { NEUTRAL, type InputBits } from '../input';
+import { drawnRider, TORSO } from '../riderpose';
 import {
   DT,
   SKINS,
@@ -9,6 +10,7 @@ import {
   type BikeView,
   type Drive,
   type LevelDef,
+  type LevelKind,
   type MechView,
   type PlayerResult,
   type PlayerSetup,
@@ -39,11 +41,16 @@ export const COUNTDOWN_TICKS = 3 * TICK_RATE;
 /** délai avant réapparition automatique après une chute */
 export const AUTO_RESPAWN_TICKS = Math.round(2.2 * TICK_RATE);
 const MIN_RESPAWN_TICKS = 18;
-/** une fois le premier arrivé en course, le second a ce délai */
-export const RACE_GRACE_TICKS = 25 * TICK_RATE;
+/**
+ * Une fois le premier arrivé, le second a ce délai. Plus long dans un final : le sprint n'a pas de
+ * checkpoint et l'équipe ne valide le niveau que si les deux arrivent.
+ */
+export const graceTicks = (kind: LevelKind): number => (kind === 'mixed' ? 60 : 25) * TICK_RATE;
 /** maintien de la touche réapparaître pour remettre la section en place (niveaux d'entraide) */
 export const RESET_HOLD_TICKS = Math.round(1.2 * TICK_RATE);
 const EMOTE_TICKS = 110;
+/** vitesse relative (m/s) à partir de laquelle l'autre moto désarçonne le pilote */
+const BUMP_KO = 7;
 
 // Groupes de collision (16 bits d'appartenance << 16 | 16 bits de filtre)
 const G_TERRAIN = 1;
@@ -83,6 +90,7 @@ const enum P {
   LastBump,
   Slope, // pente lissée du sol sous la moto (rad)
   PrevVx,
+  WantR, // réapparition demandée pendant le délai minimum après une chute
   _Size,
 }
 const enum W {
@@ -194,6 +202,14 @@ export class Sim {
   }
   get coop(): boolean {
     return this.level.kind !== 'race' && this.setups.length > 1;
+  }
+
+  /**
+   * La remise en place concerne les deux joueurs. Dans le sprint d'un final elle est coupée,
+   * sinon le retardataire pourrait ramener celui qui mène au dernier checkpoint.
+   */
+  get canReset(): boolean {
+    return this.coop && !(this.level.kind === 'mixed' && this.v[W.TeamCp] >= this.level.checkpoints.length - 1);
   }
 
   signal(e: SignalExpr): number {
@@ -502,7 +518,7 @@ export class Sim {
     const rider = w.createRigidBody(dyn().setAngularDamping(0.2));
     rider.setAdditionalMassProperties(R.mass, v2(R.com.x, R.com.y), R.mass * 0.085, true);
     const riderGroups = groups(G_RIDER[i], terrain | G_BUMPER[other]);
-    const torsoLen = 0.24;
+    const torsoLen = TORSO / 2 - R.torsoR * 0.35;
     const torso = w.createCollider(
       RAPIER.ColliderDesc.capsule(torsoLen, R.torsoR)
         .setTranslation((R.hip.x + R.shoulder.x) / 2, (R.hip.y + R.shoulder.y) / 2)
@@ -624,6 +640,7 @@ export class Sim {
     this.sp(i, P.FlipAcc, 0);
     this.sp(i, P.PrevA, 0);
     this.sp(i, P.Slope, 0);
+    this.sp(i, P.WantR, 0);
     this.setSolid(i, false);
   }
 
@@ -633,6 +650,9 @@ export class Sim {
     const other = 1 - i;
     const c = this.world.getCollider(this.bikes[i].colBumper);
     c.setCollisionGroups(groups(G_BUMPER[i], on ? G_BUMPER[other] | G_RIDER[other] : 0));
+    // le pilote qui vient de réapparaître ne peut pas non plus être percuté par l'autre moto
+    for (const h of [this.bikes[i].colTorso, this.bikes[i].colHead])
+      this.world.getCollider(h).setCollisionGroups(groups(G_RIDER[i], G_TERRAIN | G_PROP | (on ? G_BUMPER[other] : 0)));
   }
 
   /** Mémorise la place des objets au dernier checkpoint d'équipe. */
@@ -657,10 +677,21 @@ export class Sim {
       o += 3;
     }
     this.level.mechs.forEach((m, i) => {
-      if (m.kind === 'plate' && m.latch) this.sm(i, 0, 0);
-      if (m.kind === 'balance') {
-        this.sm(i, 0, m.start ?? 0);
+      if (m.kind === 'plate') {
+        // le délai de maintien repart aussi de zéro, sinon un monte-charge reste appelé après la remise en place
         this.sm(i, 1, 0);
+        if (m.latch) this.sm(i, 0, 0);
+      }
+      if (m.kind === 'balance') {
+        const q = m.start ?? 0;
+        this.sm(i, 0, q);
+        this.sm(i, 1, 0);
+        // les nacelles reviennent en même temps que leur chargement : une caisse posée à sa place d'origine
+        // sous une nacelle encore en haut serait éjectée au tick suivant
+        const h = this.mechBodies[i]!;
+        const ys = [m.a[1] + q * m.travel, m.b[1] - q * m.travel];
+        h.forEach((k, n) => this.body(k).setTranslation(v2(n === 0 ? m.a[0] : m.b[0], ys[n]), true));
+        for (const t of this.kin) for (let n = 0; n < 2; n++) if (t[0] === h[n]) t[2] = ys[n];
       }
     });
   }
@@ -926,6 +957,8 @@ export class Sim {
     const jr = this.world.getImpulseJoint(b.jRider) as RAPIER.RevoluteImpulseJoint;
     jr.configureMotorPosition(target, 5200, 420);
 
+    this.poseRider(b, this.body(b.rider).rotation() - a);
+
     // aide discrète : couple d'assiette, plus fort en l'air, et amorti des vrilles
     let T: number;
     if (air) {
@@ -941,6 +974,18 @@ export class Sim {
     if (!air) chassis.addForce(v2(uy * 60, -ux * 60), true);
   }
 
+  /**
+   * Place la tête et le buste là où ils sont dessinés. Leur masse est portée par le corps du pilote,
+   * donc ce déplacement ne change rien à la conduite : seulement à ce qui se cogne.
+   */
+  private poseRider(b: BikeHandles, leanAngle: number): void {
+    const p = drawnRider(leanAngle);
+    const torso = this.world.getCollider(b.colTorso);
+    torso.setTranslationWrtParent(v2((p.hip.x + p.shoulder.x) / 2, (p.hip.y + p.shoulder.y) / 2));
+    torso.setRotationWrtParent(datan2(p.shoulder.y - p.hip.y, p.shoulder.x - p.hip.x) - PI / 2);
+    this.world.getCollider(b.colHead).setTranslationWrtParent(v2(p.head.x, p.head.y));
+  }
+
   private crash(i: number): void {
     if (this.p(i, P.Status) !== 0) return;
     const b = this.bikes[i];
@@ -952,15 +997,17 @@ export class Sim {
     const c = dcos(a);
     const s = dsin(a);
     const wp = (x: number, y: number) => v2(t.x + x * c - y * s, t.y + x * s + y * c);
-    const R = GEO.rider;
-    // [x, y, angle local] de chaque morceau dans le repère pilote
+    // le mannequin démarre exactement dans la pose dessinée : [x, y, angle local] dans le repère pilote
+    const pose = drawnRider(a - this.body(b.chassis).rotation());
+    const { hip, shoulder, head } = pose;
+    const tilt = datan2(shoulder.y - hip.y, shoulder.x - hip.x) - PI / 2;
     const parts: [number, number, number][] = [
-      [(R.hip.x + R.shoulder.x) / 2, (R.hip.y + R.shoulder.y) / 2, -0.53],
-      [R.head.x, R.head.y, 0],
-      [0.19, 0.87, 0.75],
-      [0.4, 0.72, 1.1],
-      [-0.05, 0.38, 0.95],
-      [-0.03, 0.2, -0.35],
+      [(hip.x + shoulder.x) / 2, (hip.y + shoulder.y) / 2, tilt],
+      [head.x, head.y, 0],
+      [shoulder.x + 0.11, shoulder.y - 0.11, 0.75],
+      [shoulder.x + 0.32, shoulder.y - 0.26, 1.1],
+      [hip.x + 0.15, hip.y - 0.12, 0.95],
+      [hip.x + 0.17, hip.y - 0.3, -0.35],
     ];
     rider.setEnabled(false);
     parts.forEach(([x, y, la], k) => {
@@ -984,7 +1031,7 @@ export class Sim {
     this.sp(i, P.CrashT, 0);
     this.sp(i, P.Faults, this.p(i, P.Faults) + 1);
     this.setSolid(i, false);
-    const h = wp(R.head.x, R.head.y);
+    const h = wp(head.x, head.y);
     this.emit('crash', h.x, h.y, { player: i, value: Math.sqrt(lv.x * lv.x + lv.y * lv.y) });
   }
 
@@ -1019,10 +1066,18 @@ export class Sim {
   }
 
   /** 0 = rien, 1 = contact, 2 = contact mortel */
-  private touching(col: number): number {
+  private touching(col: number, player = -1): number {
     const c = this.world.getCollider(col);
     let r = 0;
     this.world.contactPairsWith(c, (o) => {
+      if (player >= 0 && this.bikes.length === 2 && o.handle === this.bikes[1 - player].colBumper) {
+        // se frotter à la moto de l'autre ne fait pas tomber : il faut un vrai choc
+        const va = this.body(this.bikes[player].chassis).linvel();
+        const vb = this.body(this.bikes[1 - player].chassis).linvel();
+        const dx = va.x - vb.x;
+        const dy = va.y - vb.y;
+        if (dx * dx + dy * dy < BUMP_KO * BUMP_KO) return;
+      }
       this.world.contactPair(c, o, (m) => {
         for (let k = 0; k < m.numContacts(); k++)
           if (m.contactDist(k) < 0.004) r = Math.max(r, this.hazardCols.has(o.handle) ? 2 : 1);
@@ -1074,7 +1129,7 @@ export class Sim {
         // maintien : remise en place de la section (entraide uniquement)
         const held = resp ? this.p(i, P.HoldR) + 1 : 0;
         this.sp(i, P.HoldR, held);
-        if (this.coop && held === RESET_HOLD_TICKS) {
+        if (this.canReset && held === RESET_HOLD_TICKS) {
           this.resetSection();
           for (let k = 0; k < n; k++) if (this.p(k, P.Status) !== 2) this.respawn(k);
           const at = this.spawnPoint(0, this.v[W.TeamCp]);
@@ -1084,7 +1139,9 @@ export class Sim {
         if (st === 1) {
           const ct = this.p(i, P.CrashT) + 1;
           this.sp(i, P.CrashT, ct);
-          if (ct >= AUTO_RESPAWN_TICKS || (resp && !prevResp && ct >= MIN_RESPAWN_TICKS)) this.respawn(i);
+          // un appui trop tôt compte dès la fin du délai : perdu, il pousserait à garder la touche, ce qui ramène l'équipe
+          if (resp && !prevResp) this.sp(i, P.WantR, 1);
+          if (ct >= AUTO_RESPAWN_TICKS || (this.p(i, P.WantR) !== 0 && ct >= MIN_RESPAWN_TICKS)) this.respawn(i);
         } else if (st === 0 && resp && !prevResp) {
           this.sp(i, P.Faults, this.p(i, P.Faults) + 1);
           this.respawn(i);
@@ -1154,8 +1211,8 @@ export class Sim {
     if (status !== 0 || !live) return;
 
     // chutes
-    const kh = this.touching(b.colHead);
-    const kt = kh === 2 ? 0 : this.touching(b.colTorso);
+    const kh = this.touching(b.colHead, i);
+    const kt = kh === 2 ? 0 : this.touching(b.colTorso, i);
     let dead = kh > 0 || kt > 0;
     if (!dead) {
       for (const c of [b.colWheelR, b.colWheelF]) if (this.hazardCols.size > 0 && this.touching(c) === 2) dead = true;
@@ -1174,20 +1231,13 @@ export class Sim {
     }
 
     // checkpoints
-    if (!this.coop) {
-      for (let k = L.checkpoints.length - 1; k > this.p(i, P.Checkpoint); k--) {
-        if (this.reachedCp(i, k)) {
-          this.sp(i, P.Checkpoint, k);
-          this.emit('checkpoint', L.checkpoints[k].x, L.checkpoints[k].y, { player: i, value: k });
-          break;
-        }
-      }
-    } else {
-      // en équipe : chacun marque son passage, le checkpoint s'allume quand les deux sont passés
-      const next = this.v[W.TeamCp] + 1;
-      if (next < L.checkpoints.length && this.p(i, P.Checkpoint) < next && this.reachedCp(i, next)) {
-        this.sp(i, P.Checkpoint, next);
-        this.emit('checkpoint', L.checkpoints[next].x, L.checkpoints[next].y, { player: i, value: next });
+    // chacun marque le plus loin qu'il ait atteint, même en avance sur l'équipe ; celle-ci avance d'un cran
+    // à la fois quand les deux y sont (postPair). Attendre l'autre pour marquer fermerait l'arrivée.
+    for (let k = L.checkpoints.length - 1; k > this.p(i, P.Checkpoint); k--) {
+      if (this.reachedCp(i, k)) {
+        this.sp(i, P.Checkpoint, k);
+        this.emit('checkpoint', L.checkpoints[k].x, L.checkpoints[k].y, { player: i, value: k });
+        break;
       }
     }
 
@@ -1258,7 +1308,7 @@ export class Sim {
     const n = this.bikes.length;
     for (let i = 0; i < n; i++) if (this.p(i, P.Status) === 2) done++;
     const first = this.v[W.FirstFinish];
-    const timeout = this.level.kind !== 'coop' && first > 0 && this.tick - first > RACE_GRACE_TICKS;
+    const timeout = this.level.kind !== 'coop' && first > 0 && this.tick - first > graceTicks(this.level.kind);
     if (done === n || timeout) {
       this.v[W.Over] = 1;
       this.emit('over', this.level.finish.x, this.level.finish.y);

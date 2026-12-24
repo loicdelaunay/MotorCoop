@@ -1,4 +1,5 @@
 /** Fichiers du jeu : types, cache, compression précalculée, reprises de lecture (Range). */
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, type FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -33,11 +34,13 @@ const TYPES: Record<string, string> = {
 const HASHED = /^\/assets\/[^/]+-[\w-]{8}\.\w+$/;
 
 export function cacheControl(path: string): string {
-  if (path.endsWith('.html') || path === '/assets/manifest.json') return 'no-cache';
   if (HASHED.test(path)) return 'public, max-age=31536000, immutable';
-  // polices et modèles de reconnaissance : lourds, et ils ne changent qu'avec leur nom
-  if (path.startsWith('/fonts/') || path.startsWith('/face/')) return 'public, max-age=2592000';
-  return 'public, max-age=3600, stale-while-revalidate=86400';
+  // une police gardée un mois de trop se lit quand même, et la redemander retarderait le texte
+  if (path.endsWith('.woff2')) return 'public, max-age=2592000';
+  // Le reste a un nom fixe et un contenu qui va avec d'autres fichiers : images et leurs tailles dans le
+  // manifeste, WebAssembly de la webcam et son chargeur. Le navigateur les garde mais redemande à chaque
+  // fois s'ils ont changé, sinon une mise à jour du jeu mélangerait deux versions.
+  return 'no-cache';
 }
 
 /** Chemin relatif sûr, ou null. Tout ce qui sort du dossier, est caché ou ambigu est refusé. */
@@ -84,6 +87,26 @@ async function openFile(path: string): Promise<Opened | null> {
   return null;
 }
 
+const prints = new Map<string, { mtimeMs: number; size: number; print: Promise<string> }>();
+/**
+ * Empreinte du contenu, calculée une fois par fichier. La date ne suffit pas : la construction du jeu la
+ * change partout, et chaque mise à jour ferait retélécharger 50 Mo qui n'ont pas bougé.
+ */
+function contentPrint(path: string, f: Opened): Promise<string> {
+  const known = prints.get(path);
+  if (known?.mtimeMs === f.mtimeMs && known.size === f.size) return known.print;
+  const print = (async () => {
+    const h = createHash('sha256');
+    for await (const chunk of f.file.createReadStream({ start: 0, autoClose: false })) h.update(chunk as Buffer);
+    return h.digest('base64url').slice(0, 22);
+  })();
+  const entry = { mtimeMs: f.mtimeMs, size: f.size, print };
+  prints.set(path, entry);
+  // une lecture ratée ne doit pas être mémorisée
+  print.catch(() => prints.get(path) === entry && prints.delete(path));
+  return print;
+}
+
 /** « bytes=a-b » → bornes incluses ; null = pas de plage exploitable ; 'out' = hors du fichier. */
 export function parseRange(header: string | undefined, size: number): [number, number] | null | 'out' {
   // plusieurs plages à la fois : la norme autorise à répondre par le fichier entier
@@ -107,13 +130,16 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, roo
   const full = join(root, rel);
   const wantsRange = req.headers.range !== undefined;
   let encoding: 'br' | 'gzip' | null = null;
+  let from = full;
   let f: Opened | null = null;
   // une plage porte sur le fichier d'origine : on ne la mélange pas avec la compression
   if (!wantsRange)
     for (const e of acceptedEncodings(req.headers['accept-encoding'])) {
-      f = await openFile(`${full}.${e === 'br' ? 'br' : 'gz'}`);
+      const packed = `${full}.${e === 'br' ? 'br' : 'gz'}`;
+      f = await openFile(packed);
       if (f) {
         encoding = e;
+        from = packed;
         break;
       }
     }
@@ -121,7 +147,7 @@ export async function serveStatic(req: IncomingMessage, res: ServerResponse, roo
   if (!f) return sendText(res, 404, 'Introuvable.');
 
   try {
-    const etag = `"${f.size.toString(36)}-${Math.floor(f.mtimeMs).toString(36)}${encoding ? `-${encoding}` : ''}"`;
+    const etag = `"${await contentPrint(from, f)}"`;
     const modified = Math.floor(f.mtimeMs / 1000) * 1000;
     res.setHeader('Content-Type', type);
     res.setHeader('Cache-Control', cacheControl(`/${rel}`));

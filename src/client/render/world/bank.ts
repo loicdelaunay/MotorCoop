@@ -31,6 +31,34 @@ const TARGET: Record<string, number> = {
   concrete: 0.37, asphalt: 0.2, brick: 0.27, dirt: 0.3, slag: 0.15, steel: 0.33, grate: 0.3, beam: 0.66, container: 0.64, wood: 0.38, scaffold: 0.4, wet: 0.2, tire: 0.14, hazard: 0.42,
 };
 
+/**
+ * Bouts de décor que le détourage a tranchés à la règle (mur du fond, halo d'un lampadaire) : [gauche, droite, coupe,
+ * bas du fondu], en pixels de l'image. On les efface en dégradé vers la coupe, pour qu'ils se perdent dans la pénombre
+ * au lieu de finir net.
+ */
+const FRAYED: Record<string, { w: number; h: number; cuts: readonly (readonly [number, number, number, number])[] }> = {
+  // le halo des lampadaires touche le bord haut de l'image
+  'bg/docks-near': { w: 2048, h: 291, cuts: [[0, 2048, 0, 16]] },
+  'bg/skyline-near': { w: 2048, h: 247, cuts: [[0, 2048, 0, 16]] },
+  'bg/foundry-mid': {
+    w: 2048,
+    h: 512,
+    cuts: [[0, 178, 108, 188], [178, 327, 154, 226], [343, 384, 150, 226], [1012, 1082, 154, 226], [1097, 1104, 150, 226], [1497, 1525, 154, 226], [1548, 1684, 154, 226], [1684, 1719, 120, 226], [1838, 2048, 120, 200]],
+  },
+};
+function fray(im: HTMLImageElement, cuts: (typeof FRAYED)[string]['cuts']): HTMLCanvasElement {
+  const [c, g] = canvas(im.naturalWidth, im.naturalHeight);
+  g.drawImage(im, 0, 0);
+  g.globalCompositeOperation = 'destination-out';
+  for (const [x0, x1, top, low] of cuts) {
+    const q = g.createLinearGradient(0, top, 0, low);
+    for (const [t, a] of [[0, 1], [0.2, 0.92], [0.5, 0.5], [0.8, 0.1], [1, 0]]) q.addColorStop(t, `rgba(0,0,0,${a})`);
+    g.fillStyle = q;
+    g.fillRect(x0, 0, x1 - x0, low);
+  }
+  return c;
+}
+
 /** Toutes les textures du monde : images générées si le manifeste les annonce, dessins de secours sinon. */
 export class Bank {
   readonly fields = (shared ??= new Fields());
@@ -146,7 +174,10 @@ export class Bank {
   strip(w: WorldId, layer: StripLayer): Texture {
     const key = `bg/${w}-${layer}`;
     const im = this.images.get(key);
-    return this.get(key, () => (im ? this.fromImage(im, { mirror: true }) : this.fromCanvas(drawStrip(w, layer, this.fields), { mirror: true })));
+    const f = FRAYED[key];
+    // les coupes sont mesurées sur l'image livrée : si on la refait à une autre taille, elles ne valent plus rien
+    const worn = im && f && im.naturalWidth === f.w && im.naturalHeight === f.h;
+    return this.get(key, () => (worn ? this.fromCanvas(fray(im, f.cuts), { mirror: true }) : im ? this.fromImage(im, { mirror: true }) : this.fromCanvas(drawStrip(w, layer, this.fields), { mirror: true })));
   }
   mist(): Texture {
     return this.get('mist', () => this.fromCanvas(drawMist(this.fields), { mirror: true }));

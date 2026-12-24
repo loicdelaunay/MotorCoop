@@ -1,12 +1,13 @@
 /** Serveur HTTP : statique, classement vérifié, préfixe public. Aucun navigateur, aucun accès réseau. */
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { request, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { trackTicks } from '../src/server/api';
 import { createApp, type App, type AppOptions } from '../src/server/app';
 import { cleanBasePath, loadConfig, type Config } from '../src/server/config';
 import { route } from '../src/server/http';
@@ -15,7 +16,7 @@ import { clientAddress } from '../src/server/rooms';
 import { ScoreStore, type Run } from '../src/server/scores';
 import { cacheControl, parseRange, safePath } from '../src/server/static';
 import { Verifier } from '../src/server/verifier';
-import type { GhostData, ScoreAccepted, ScoreList, ScoreSubmit } from '../src/shared/api';
+import { levelHash, type GhostData, type ScoreAccepted, type ScoreList, type ScoreSubmit } from '../src/shared/api';
 import { decodeTrack, encodeTrack, mk } from '../src/shared/input';
 import { LEVELS } from '../src/shared/levels';
 import { proofRuns, soloProof } from './server-proofs';
@@ -152,7 +153,10 @@ describe('chemins', () => {
     expect(cacheControl('/index.html')).toBe('no-cache');
     expect(cacheControl('/assets/manifest.json')).toBe('no-cache');
     expect(cacheControl('/assets/index-Bx3f9aKq.js')).toContain('immutable');
-    expect(cacheControl('/assets/obj/crate-concrete.webp')).not.toContain('immutable');
+    expect(cacheControl('/fonts/sofia.woff2')).toContain('max-age=2592000');
+    // un nom fixe peut changer de contenu : le navigateur redemande, sinon une mise à jour mélangerait deux versions
+    for (const p of ['/assets/obj/crate-concrete.webp', '/assets/music/docks.mp3', '/fonts/fonts.css', '/face/face_landmarker.task', '/face/wasm/vision_wasm_module_internal.js', '/face/wasm/vision_wasm_module_internal.wasm'])
+      expect(cacheControl(p), p).toBe('no-cache');
   });
   it('plages d’octets', () => {
     expect(parseRange('bytes=0-', 100)).toEqual([0, 99]);
@@ -188,6 +192,12 @@ describe('adresse du visiteur', () => {
     expect(l.take('a', 1100)).toBe(0);
     for (let i = 0; i < 50; i++) l.take(`x${i}`, 2000);
     expect(l.take('a', 2000)).toBe(0); // oublié, donc rechargé
+  });
+  it('limite de débit : une demande peut coûter plus qu’une autre', () => {
+    const l = new RateLimiter(100, 60);
+    expect([l.take('a', 0, 90), l.used('a', 0), l.used('b', 0)]).toEqual([0, 90, 0]);
+    expect(l.take('a', 0, 30)).toBe(20);
+    expect([l.take('a', 20_000, 30), l.used('a', 20_000), l.used('a', 80_000)]).toEqual([0, 100, 40]);
   });
 });
 
@@ -253,6 +263,22 @@ describe('fichiers du jeu', () => {
     expect((await call(path, { headers: { 'if-none-match': first.headers.etag! } })).status).toBe(200);
     expect((await call(path, { headers: { 'if-modified-since': first.headers['last-modified']! } })).status).toBe(304);
   });
+  it('ne fait rien retélécharger quand une mise à jour ne change que la date du fichier', async () => {
+    const { call } = await start();
+    const path = '/moto-coop/assets/obj/caisse.webp';
+    const file = join(clientDir, 'assets/obj/caisse.webp');
+    mkdirSync(join(clientDir, 'assets/obj'), { recursive: true });
+    writeFileSync(file, 'caisse v1');
+    utimesSync(file, 1_000_000, 1_000_000);
+    const etag = (await call(path)).headers.etag!;
+    utimesSync(file, 2_000_000, 2_000_000);
+    expect((await call(path, { headers: { 'if-none-match': etag } })).status).toBe(304);
+    // même taille, même date, autre image
+    writeFileSync(file, 'caisse v2');
+    utimesSync(file, 3_000_000, 3_000_000);
+    const next = await call(path, { headers: { 'if-none-match': etag } });
+    expect([next.status, next.text]).toEqual([200, 'caisse v2']);
+  });
   it('sert des morceaux de musique (Range)', async () => {
     const { call } = await start();
     const path = '/moto-coop/assets/music/docks.mp3';
@@ -309,13 +335,79 @@ describe('classement vérifié', () => {
     const ghost = (await call(`/moto-coop/api/ghost/${ok.id}`)).json<GhostData>();
     expect(ghost).toMatchObject({ id: ok.id, ticks: good.ticks, bikes: good.bikes });
     expect(encodeTrack(decodeTrack(ghost.tracks[0]))).toBe(ghost.tracks[0]);
-    // le fantôme rendu est lui-même une partie valide
-    expect((await post(call, submission({ names: ['Max'], tracks: ghost.tracks }))).json()).toMatchObject({ ticks: good.ticks, rank: 2 });
+    // renvoyer la même partie ne change rien, même après une réponse perdue en route
+    expect((await post(call, submission({ names: ['bZoé/b'], tracks: ghost.tracks }))).json()).toEqual(ok);
 
     // rien de personnel sur le disque
     const files = readdirSync(join(config.dataDir, 'scores')).map((f) => readFileSync(join(config.dataDir, 'scores', f), 'utf8'));
     expect(files.join()).toContain('Zoé');
     expect(files.join()).not.toMatch(/127\.0\.0\.1|::1/);
+  });
+
+  it('ne classe pas le fantôme d’un autre, même maquillé', async () => {
+    const { call } = await start();
+    const { id } = (await post(call, submission())).json<ScoreAccepted>();
+    const { tracks } = (await call(`/api/ghost/${id}`)).json<GhostData>();
+    const raw = Array.from(decodeTrack(tracks[0]));
+    const disguises = {
+      'tel quel': raw,
+      'avec un klaxon et des émotes': raw.map((b, i) => (i % 50 < 5 ? b | ((1 + (i % 7)) << 14) : b)),
+      'avec une suite après l’arrivée': [...raw, ...raw.slice(0, 200)],
+    };
+    for (const [name, track] of Object.entries(disguises)) {
+      const r = await post(call, submission({ names: ['Troll'], tracks: [encodeTrack(track)] }));
+      expect([r.status, r.json()], name).toEqual([400, { error: 'invalid' }]);
+    }
+    expect((await call(board)).json<ScoreList>().entries.map((e) => e.names[0])).toEqual(['Zoé']);
+  });
+
+  it('un seul visiteur ne remplit pas un classement', async () => {
+    let n = 0;
+    // chaque envoi passe pour une partie différente, comme des clones retouchés d'une touche
+    const verifier = Object.assign(new Verifier(), { verify: async () => ({ ok: true, ticks: 1000 - n, faults: 0, tracks: ['abc'], print: `partie ${n++}` }) });
+    const { call } = await start({}, { verifier });
+    const real = performance.now.bind(performance);
+    let later = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + later);
+    const from = async (ip: string, name: string, level = good.level) => {
+      later += 60_000; // le débit des envois n'est pas ce qu'on éprouve ici
+      const hash = levelHash(LEVELS.find((l) => l.id === level)!);
+      return (await post(call, submission({ level, hash, names: [name] }), { 'x-forwarded-for': ip })).status;
+    };
+    for (let i = 0; i < 12; i++) expect(await from('203.0.113.1', `Troll${i}`)).toBe(200);
+    expect(await from('203.0.113.1', 'Troll12')).toBe(429);
+    // améliorer sa propre ligne reste permis, comme en ouvrir une sur un autre niveau ou depuis une autre adresse
+    expect(await from('203.0.113.1', 'Troll3')).toBe(200);
+    expect(await from('203.0.113.1', 'Troll12', LEVELS.find((l) => l.kind === 'race' && l.id !== good.level)!.id)).toBe(200);
+    expect(await from('203.0.113.2', 'Loïc')).toBe(200);
+  });
+
+  it('mesure une piste sans la décoder', () => {
+    for (const r of [good, ...proofRuns]) for (const t of r.tracks) expect(trackTicks(t)).toBe(decodeTrack(t, 1e6).length);
+    // une piste abîmée ou géante ne bloque rien et ne donne jamais NaN
+    for (const t of ['A', '_____', '_'.repeat(1000), 'gICAgICAgAA', randomBytes(400_000).toString('base64url')]) expect(trackTicks(t) >= 0, t.slice(0, 20)).toBe(true);
+  });
+
+  it('compte le temps de jeu envoyé, pas seulement le nombre d’envois', async () => {
+    const { call } = await start({}, { verifier: Object.assign(new Verifier(), { verify: async () => ({ ok: false, reason: 'not-finished' }) }) });
+    // dix minutes sans bouger : sept caractères à envoyer, plusieurs secondes de calcul
+    const idle = submission({ tracks: [encodeTrack(new Array(36_000).fill(mk(0)))] });
+    const codes: number[] = [];
+    for (let i = 0; i < 8; i++) codes.push((await post(call, idle, { 'x-forwarded-for': '203.0.113.1' })).status);
+    expect(codes).toEqual([422, 422, 422, 422, 422, 422, 429, 429]);
+    expect((await post(call, idle, { 'x-forwarded-for': '203.0.113.2' })).status).toBe(422);
+  });
+
+  it('un pseudo piégé ne fige pas le serveur', async () => {
+    const { call } = await start();
+    // la remise en ordre des accents est quadratique : sans borne, ce corps coûte plusieurs secondes de calcul
+    const trap = `a${'\u0301'.repeat(30_000)}${'\u0316'.repeat(30_000)}`;
+    for (const level of [good.level, 'inconnu-1']) {
+      const t0 = performance.now();
+      const [r, health] = await Promise.all([post(call, submission({ level, names: [trap] })), call('/api/health')]);
+      expect([r.status, health.status]).toEqual([400, 200]);
+      expect(performance.now() - t0).toBeLessThan(1000);
+    }
   });
 
   it('garde les scores après un redémarrage', async () => {
@@ -374,7 +466,7 @@ describe('classement vérifié', () => {
 
   it('refuse un corps géant, annoncé ou non', async () => {
     const { call, port } = await start();
-    const huge = 'x'.repeat(600 * 1024);
+    const huge = 'x'.repeat(1500 * 1024);
     expect((await post(call, huge)).status).toBe(413);
     const status = await new Promise<number>((done, fail) => {
       const req = request({ host: '127.0.0.1', port, path: '/api/scores', method: 'POST', headers: { 'transfer-encoding': 'chunked' } }, (res) => {
@@ -382,7 +474,7 @@ describe('classement vérifié', () => {
         done(res.statusCode!);
       });
       req.on('error', fail);
-      for (let i = 0; i < 10; i++) req.write(huge.slice(0, 100 * 1024));
+      for (let i = 0; i < 10; i++) req.write(huge.slice(0, 200 * 1024));
       req.end();
     });
     expect(status).toBe(413);
@@ -435,6 +527,14 @@ describe('vérificateur', () => {
     expect(v.load).toBe(0);
     await v.close();
   });
+  it('sert d’abord qui a le moins demandé, et lui fait une place quand la file est pleine', async () => {
+    const v = new Verifier({ maxQueue: 2 });
+    const order: string[] = [];
+    const ask = (name: string, cost: number) => v.verify(job, cost).then((r) => order.push(`${name} ${r.ok ? 'classé' : r.reason}`));
+    await Promise.all([ask('en cours', 9), ask('gourmand', 9), ask('très gourmand', 12), ask('sobre', 1), ask('trop gourmand', 20)]);
+    expect(order).toEqual(['très gourmand busy', 'trop gourmand busy', 'en cours classé', 'sobre classé', 'gourmand classé']);
+    await v.close();
+  });
   it('abandonne un calcul trop long et repart', async () => {
     const v = new Verifier({ budgetMs: 0 });
     const long = { ...job, tracks: [encodeTrack(new Array(30_000).fill(mk(0)))] };
@@ -453,7 +553,7 @@ describe('vérificateur', () => {
 
 // ───────────────────────── stockage ─────────────────────────
 describe('stockage', () => {
-  const run = (name: string, ticks: number, o: Partial<Run> = {}): Run => ({ names: [name], bikes: ['puce'], ticks, faults: 0, tracks: ['abc'], ...o });
+  const run = (name: string, ticks: number, o: Partial<Run> = {}): Run => ({ names: [name], bikes: ['puce'], ticks, faults: 0, tracks: ['abc'], print: `${name} ${ticks}`, ...o });
   const open = async (dir = mkdtempSync(join(tmp, 'store-'))) => {
     const s = new ScoreStore(dir);
     await s.init();
@@ -477,16 +577,47 @@ describe('stockage', () => {
     await s.add('l-2', 'h', run('', 850, { names: ['Ana', 'Bob'], bikes: ['mule', 'puce'] }));
     expect((await s.list('l-2', 'h')).map((e) => e.ticks)).toEqual([800, 850]);
   });
-  it('garde 100 temps, en montre 50, et départage les égalités', async () => {
+  it('garde 300 temps, en montre 50, et départage les égalités', async () => {
     const { s, dir } = await open();
-    await Promise.all(Array.from({ length: 105 }, (_, i) => s.add('l-1', 'h', run(`P${i}`, 1000 + i))));
+    await Promise.all(Array.from({ length: 305 }, (_, i) => s.add('l-1', 'h', run(`P${i}`, 1000 + i))));
     expect(await s.list('l-1', 'h')).toHaveLength(50);
-    expect(readdirSync(join(dir, 'ghosts'))).toHaveLength(100);
-    expect(await s.add('l-1', 'h', run('Lent', 9999))).toEqual({ id: '', rank: 101 });
+    expect(readdirSync(join(dir, 'ghosts'))).toHaveLength(300);
+    expect(await s.add('l-1', 'h', run('Lent', 9999))).toEqual({ id: '', rank: 301 });
     expect(await s.add('l-1', 'h', run('Pareil', 1000))).toMatchObject({ rank: 2 });
     expect(await s.add('l-1', 'h', run('Maladroit', 1000, { faults: 2 }))).toMatchObject({ rank: 3 });
-    expect(readdirSync(join(dir, 'ghosts'))).toHaveLength(100);
+    expect(readdirSync(join(dir, 'ghosts'))).toHaveLength(300);
     expect(readdirSync(join(dir, 'scores'))).toEqual(['l-1.h.json']);
+  });
+  it('refuse une partie déjà classée sous un autre nom, même après un redémarrage', async () => {
+    const { s, dir } = await open();
+    const first = await s.add('l-1', 'h', run('Margot', 500, { print: 'x' }));
+    expect(await s.add('l-1', 'h', run('Margot', 500, { print: 'x' }))).toEqual(first);
+    const again = (await open(dir)).s;
+    await expect(again.add('l-1', 'h', run('Troll', 500, { print: 'x' }))).rejects.toThrow('copy');
+    // l'empreinte sert au serveur, elle n'est pas publiée
+    expect(Object.keys((await again.list('l-1', 'h'))[0]).sort()).toEqual(['at', 'bikes', 'faults', 'id', 'names', 'ticks']);
+  });
+  it('suit les retouches faites à la main dans le fichier, jeu en marche', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { s, dir } = await open();
+    const file = join(dir, 'scores/l-1.h.json');
+    for (const [i, name] of ['Loïc', 'Insulte', 'Margot'].entries()) await s.add('l-1', 'h', run(name, 500 + i));
+    const names = async () => (await s.list('l-1', 'h')).map((e) => e.names[0]);
+    const board = JSON.parse(readFileSync(file, 'utf8'));
+    board.entries.splice(1, 1);
+
+    // fichier à moitié enregistré : on garde ce qu'on savait, sans toucher à ce que l'hébergeur écrit
+    writeFileSync(file, JSON.stringify(board).slice(0, 80));
+    expect(await names()).toEqual(['Loïc', 'Insulte', 'Margot']);
+    expect([log.mock.calls.length, readdirSync(join(dir, 'scores'))]).toEqual([1, ['l-1.h.json']]);
+
+    writeFileSync(file, JSON.stringify(board));
+    expect(await names()).toEqual(['Loïc', 'Margot']);
+    await s.add('l-1', 'h', run('Zoé', 600));
+    expect(await names()).toEqual(['Loïc', 'Margot', 'Zoé']);
+    expect(readFileSync(file, 'utf8')).not.toContain('Insulte');
+    rmSync(file);
+    expect(await names()).toEqual([]);
   });
   it('survit à un fichier corrompu et le met de côté', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

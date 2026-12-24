@@ -118,9 +118,10 @@ export function FaceBooth(props: { onDone(face: FaceSet): void; onCancel(): void
     closeCamera();
     void ai.load();
     try {
-      const cam = await openCamera(id);
-      if (mine !== turn.current) {
-        stopStream(cam.stream);
+      const cam = await openCamera(id, () => mine === turn.current && !document.hidden);
+      if (!cam) {
+        // onglet quitté pendant l'ouverture : même règle que caméra allumée, on revient au début
+        if (mine === turn.current) toIntro();
         return;
       }
       camera.current = cam;

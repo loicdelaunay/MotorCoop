@@ -758,11 +758,13 @@ class Jet extends Machine {
     // annonce : pendant 0,75 s la buse crachote et le gyrophare s'affole
     const warn = !dead && off > 0 && t >= on ? Math.max(0, 1 - (T - t) / Math.min(0.75, off)) : 0;
     const u = this.panel.u;
-    u[0] = Math.max(v, warn * (d.look === 'steam' ? 0.3 : 0.2) * (0.7 + 0.3 * Math.sin(s.time * 47)));
+    u[0] = Math.max(v, warn * (d.look === 'steam' ? 0.3 : 0.2) * (s.flashes ? 0.7 + 0.3 * Math.sin(s.time * 47) : 0.85));
+    if (d.look === 'electric') u[1] = LOOKS.electric + (s.flashes ? 0 : 0.3);
     const vis = u[0] > 0.01 && seen(s, d.x + d.w / 2, d.y + d.h / 2, len + 2);
     if (this.panel.mesh.visible !== vis) this.panel.mesh.visible = vis;
     this.glow.on = Math.max(v, warn * 0.25);
-    const blink = warn > 0 ? (Math.sin(s.time * 26) > 0 ? 1 : 0.15) : v > 0.5 ? 1 : 0.1 + 0.12 * Math.max(0, Math.sin(s.time * 3));
+    // sans flashs, l'annonce reste aussi claire : le gyrophare s'allume fixe au lieu de clignoter
+    const blink = warn > 0 ? (!s.flashes || Math.sin(s.time * 26) > 0 ? 1 : 0.15) : v > 0.5 ? 1 : 0.1 + 0.12 * Math.max(0, Math.sin(s.time * 3));
     this.beacon.on = this.minor ? 0 : dead ? 0.55 : blink;
     this.beacon.col = dead ? [0.36, 1, 0.48] : [1, 0.2, 0.08];
     if (!vis) return;

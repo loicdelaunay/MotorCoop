@@ -41,7 +41,12 @@ export interface Camera {
 
 export const stopStream = (s: MediaStream | null | undefined): void => s?.getTracks().forEach((t) => t.stop());
 
-export async function openCamera(deviceId?: string): Promise<Camera> {
+/**
+ * Ouvre la caméra, ou rend null si on n'en veut plus. Entre le clic et l'image il se passe une seconde, davantage
+ * si le navigateur demande l'autorisation : `wanted` est relu dès que l'appareil s'allume, et on le rend aussitôt
+ * si le joueur a changé d'onglet ou d'étape. Son voyant ne doit jamais rester allumé derrière son dos.
+ */
+export async function openCamera(deviceId: string | undefined, wanted: () => boolean): Promise<Camera | null> {
   // sans HTTPS (ou localhost), le navigateur retire purement et simplement l'API
   if (!window.isSecureContext) throw new CameraError('insecure');
   const media = navigator.mediaDevices as MediaDevices | undefined;
@@ -59,7 +64,11 @@ export async function openCamera(deviceId?: string): Promise<Camera> {
   }
   const track = stream.getVideoTracks()[0];
   const s = track?.getSettings() ?? {};
-  const list = await media.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
+  const list = wanted() ? await media.enumerateDevices().catch(() => [] as MediaDeviceInfo[]) : [];
+  if (!wanted()) {
+    stopStream(stream);
+    return null;
+  }
   return {
     stream,
     deviceId: s.deviceId ?? '',

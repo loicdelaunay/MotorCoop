@@ -1,4 +1,6 @@
 import type { LevelDef } from '@shared/types';
+import { GRAVITY } from '../../../shared/sim/sim';
+import type { Ground } from './ground';
 
 /** Ressort à amortissement critique, exact quel que soit dt : jamais de dépassement, jamais d'explosion. */
 export class Spring {
@@ -39,8 +41,33 @@ export interface Subject {
   y: number;
   vx: number;
   vy: number;
-  /** hauteur au-dessus du sol */
+  /** en l'air : hauteur au-dessus du point où il va retomber (voir Ground.landing) ; 0 quand il roule */
   up: number;
+}
+/** Ce qu'une vue doit contenir autour de son sujet, en mètres. */
+interface Reach {
+  /** demi-écart entre les deux motos d'une vue commune ; 0 pour un pilote seul */
+  dx: number;
+  dy: number;
+  /** du sujet jusqu'au sol de réception le plus bas */
+  drop: number;
+  /** hauteur de vue en dessous de laquelle une moto sortirait du cadre, et recul maximal */
+  min: number;
+  max: number;
+}
+/** rappel vers le cadre garanti (1/s) : assez ferme pour ne rien laisser sortir, assez souple pour ne pas claquer */
+const FIRM = 25;
+
+/** On ne regarde pas plus loin qu'une seconde : au-delà, la prévision se trompe et la caméra plongerait pour rien. */
+const AHEAD = 1.1;
+/**
+ * Hauteur d'une moto en vol au-dessus de l'endroit où elle va retomber : le sol à sa verticale ne dit rien
+ * d'utile au-dessus d'un trou. Sans sol sur la trajectoire (vide, plateforme mobile), on regarde simplement
+ * où elle sera dans une demi-seconde.
+ */
+export function dropAhead(ground: Ground, s: { x: number; y: number; vx: number; vy: number }): number {
+  const land = ground.landing(s.x, s.y, s.vx, s.vy, GRAVITY, AHEAD);
+  return Math.max(0, Number.isFinite(land) ? s.y - land : GRAVITY / 8 - s.vy / 2);
 }
 
 /** État d'une caméra qui suit un pilote ou un groupe. */
@@ -50,30 +77,50 @@ class Rig {
   private readonly y = new Spring();
   private readonly h = new Spring(11);
   private px = 0;
+  private py = 0;
   private fresh = true;
+  /** secondes depuis la dernière réapparition */
+  private since = 1;
 
-  /** room : décalage maximal admis, pour garder deux motos dans une vue commune */
-  aim(s: Subject, wantH: number, sw: number, sh: number, b: LevelDef['bounds'], dt: number, out: { x: number; y: number; h: number }, room = Infinity): void {
+  aim(s: Subject, wantH: number, sw: number, sh: number, b: LevelDef['bounds'], dt: number, out: { x: number; y: number; h: number }, r: Reach): void {
     const aspect = sw / sh;
-    const viewW = wantH * aspect;
+    // grand saut : on recule assez pour tenir le pilote et sa réception dans la même image
+    const want = Math.max(wantH, Math.min(r.max, r.dy + r.drop + SKY + GROUND));
     // moto à 44 % de la largeur à l'arrêt, ~36 % lancée : on voit surtout où l'on va
     const dir = Math.max(-1, Math.min(1, s.vx / 11));
-    const lead = Math.max(-room, Math.min(room, viewW * (0.06 + 0.08 * dir)));
-    // moto un peu sous le centre ; en l'air on regarde vers la réception
-    const ty = s.y + wantH * 0.12 + Math.max(-3.2, Math.min(1.4, s.vy * 0.16));
+    const room = r.dx > 0 ? Math.max(0, (want * aspect) / 2 - r.dx - 2.6) : Infinity;
+    const lead = Math.max(-room, Math.min(room, want * aspect * (0.06 + 0.08 * dir)));
+    const jumped = !this.fresh && (Math.abs(s.x - this.px) > 2.5 || Math.abs(s.y - this.py) > 3);
+    this.since = jumped ? 0 : this.since + dt;
     if (this.fresh) {
       this.ox.snap(lead);
-      this.y.snap(ty);
-      this.h.snap(wantH);
-      this.fresh = false;
-    } else if (Math.abs(s.x - this.px) > 2.5) this.ox.x -= s.x - this.px; // réapparition : la caméra glisse au lieu de sauter
+      this.h.snap(want);
+    } else if (jumped) this.ox.x -= s.x - this.px; // réapparition : la caméra glisse au lieu de sauter
     this.px = s.x;
-    // après un bond (réapparition), on rejoint vite le pilote ; sinon l'anticipation reste douce
-    this.ox.to(lead, Math.abs(this.ox.x - lead) > 2.5 ? 6.5 : 2.6, dt);
-    this.y.to(ty, 5.2, dt);
-    this.h.to(wantH, 2.1, dt);
+    this.py = s.y;
+
+    // Les ressorts donnent le confort, le rappel donne la garantie : quoi que fassent les motos, elles restent dans
+    // l'image. Il se relâche le temps d'une réapparition, pour que la caméra glisse jusqu'au point de reprise.
+    const firm = 1 - Math.exp(-FIRM * Math.min(1, this.since * 1.6) ** 2 * dt);
+    // tant que la réception est sous l'image, on se presse : il reste souvent moins d'une seconde pour régler son assiette
+    const hurry = !this.fresh && s.y - r.drop < this.y.x - this.h.x / 2 + 0.6;
+    this.h.to(want, hurry ? 4 : 2.1, dt);
+    if (this.h.x < r.min) this.h.x += (r.min - this.h.x) * firm;
     const h = this.h.x;
     const hw = (h * aspect) / 2;
+    // après un bond (réapparition), on rejoint vite le pilote ; sinon l'anticipation reste douce
+    this.ox.to(lead, Math.abs(this.ox.x - lead) > 2.5 ? 6.5 : 2.6, dt);
+    const side = Math.max(0, hw - r.dx - 1.8);
+    this.ox.x += (clamp(this.ox.x, -side, side) - this.ox.x) * firm;
+
+    // moto un peu sous le centre ; en l'air on regarde vers la réception. Viser le sol d'arrivée, qui ne bouge pas,
+    // et non la moto qui tombe : le ressort traînait sinon de 2v/5,2 au-dessus d'elle, soit 4 m à 10 m/s.
+    let ty = s.y + want * 0.12 + clamp(s.vy * 0.16, -3.2, 1.4);
+    ty = Math.max(s.y + r.dy + SKY - h / 2, Math.min(s.y - Math.max(r.dy, r.drop) - GROUND + h / 2, ty));
+    if (this.fresh) this.y.snap(ty);
+    this.fresh = false;
+    this.y.to(ty, hurry ? 9 : 5.2, dt);
+    this.y.x += (clamp(this.y.x, s.y + r.dy + 1.1 - h / 2, s.y - r.dy - 1 + h / 2) - this.y.x) * firm;
     let x = s.x + this.ox.x;
     if (b.x1 - b.x0 > hw * 2) x = Math.max(b.x0 + hw, Math.min(b.x1 - hw, x));
     out.x = x;
@@ -85,6 +132,10 @@ class Rig {
   }
 }
 
+/** ce qu'on garde au-dessus du pilote le plus haut, et sous les roues au point de réception (m) */
+const SKY = 1.5;
+const GROUND = 1.2;
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -110,6 +161,7 @@ export class Director {
   private readonly b = { x: 0, y: 0, h: 11 };
   private readonly c = { x: 0, y: 0, h: 11 };
   private readonly mid: Subject = { x: 0, y: 0, vx: 0, vy: 0, up: 0 };
+  private readonly reach: Reach = { dx: 0, dy: 0, drop: 0, min: 0, max: 17 };
   // tremblement : énergie qui s'épuise, balayage par sinus premiers entre eux
   private trauma = 0;
   private kick = 0;
@@ -143,6 +195,19 @@ export class Director {
     return Math.max(h, (lerp(13.5, 12, small) * sh) / sw);
   }
 
+  /** recul maximal : au-delà, les motos deviennent trop petites */
+  private maxHeight(sh: number): number {
+    return lerp(17, 12.5, Math.max(0, Math.min(1, (620 - sh) / 260)));
+  }
+  /** caméra d'un pilote seul */
+  private chase(i: number, s: Subject, sw: number, sh: number, bounds: LevelDef['bounds'], dt: number, out: { x: number; y: number; h: number }): void {
+    const box = this.reach;
+    box.dx = box.dy = box.min = 0;
+    box.drop = s.up;
+    box.max = this.maxHeight(sh);
+    (this.solo[i] ?? this.solo[0]).aim(s, this.height(s, sw, sh), sw, sh, bounds, dt, out, box);
+  }
+
   update(subjects: Subject[], follow: number[], mode: 'auto' | 'never', W: number, H: number, bounds: LevelDef['bounds'], dt: number, shakeOn: boolean): void {
     this.t += dt;
     this.trauma = Math.max(0, this.trauma - dt * 1.5);
@@ -154,8 +219,7 @@ export class Director {
     const duo = follow.length > 1 && subjects.length > 1;
     if (!duo) {
       const i = follow[0] ?? 0;
-      const s = subjects[i] ?? subjects[0];
-      (this.solo[i] ?? this.solo[0]).aim(s, this.height(s, W, H), W, H, bounds, dt, this.a);
+      this.chase(i, subjects[i] ?? subjects[0], W, H, bounds, dt, this.a);
       this.place(this.views[0], 0, W, H, this.a.x + qx, this.a.y + qy, H / this.a.h, this.a.x + qx, W);
       this.who[0] = this.who[1] = i;
       this.count = 1;
@@ -166,9 +230,11 @@ export class Director {
     const p = subjects[follow[0]];
     const r = subjects[follow[1]];
     const small = Math.max(0, Math.min(1, (620 - H) / 260));
-    const maxH = lerp(17, 12.5, small);
+    const maxH = this.maxHeight(H);
+    const gx = Math.abs(p.x - r.x);
+    const gy = Math.abs(p.y - r.y);
     const solo = Math.max(this.height(p, W, H), this.height(r, W, H));
-    const need = Math.max(((Math.abs(p.x - r.x) + lerp(9.5, 7.5, small)) * H) / W, Math.abs(p.y - r.y) + lerp(7, 5.5, small), solo);
+    const need = Math.max(((gx + lerp(9.5, 7.5, small)) * H) / W, gy + lerp(7, 5.5, small), solo);
     // hystérésis et délai : pas de clignotement autour de la limite
     const want = mode === 'auto' && (this.wantSplit ? need > maxH * 0.86 : need > maxH * 1.04);
     this.hold = want === this.wantSplit ? 0 : this.hold + dt;
@@ -191,14 +257,18 @@ export class Director {
     m.vx = (p.vx + r.vx) / 2;
     m.vy = (p.vy + r.vy) / 2;
     m.up = 0;
-    const h = Math.min(maxH, need);
-    this.common.aim(m, h, W, H, bounds, dt, this.c, Math.max(0, ((h * W) / H - Math.abs(p.x - r.x)) / 2 - 2.6));
+    const box = this.reach;
+    box.dx = gx / 2;
+    box.dy = gy / 2;
+    box.drop = m.y - Math.min(p.y - p.up, r.y - r.up);
+    box.max = maxH;
+    // un ressort seul recule trop tard quand un pilote repart et que l'autre attend : le second sortait de l'image
+    box.min = Math.min(maxH, Math.max(((gx + lerp(6.8, 5.4, small)) * H) / W, gy + 4.4));
+    this.common.aim(m, Math.min(maxH, need), W, H, bounds, dt, this.c, box);
     // les caméras individuelles tournent toujours : elles sont prêtes quand l'écran se coupe
     const hw = W / 2;
-    const sa = subjects[this.who[0]];
-    const sb = subjects[this.who[1]];
-    this.solo[this.who[0]].aim(sa, this.height(sa, hw, H), hw, H, bounds, dt, this.a);
-    this.solo[this.who[1]].aim(sb, this.height(sb, hw, H), hw, H, bounds, dt, this.b);
+    this.chase(this.who[0], subjects[this.who[0]], hw, H, bounds, dt, this.a);
+    this.chase(this.who[1], subjects[this.who[1]], hw, H, bounds, dt, this.b);
 
     if (this.split === 0) {
       this.count = 1;

@@ -29,7 +29,7 @@ Quand il ne reconnaît pas la configuration web, il ne la modifie pas : il lance
 
 ### Mettre à jour
 
-La même commande. Les classements sont conservés, les salons ouverts sont fermés. Si la nouvelle version ne répond pas, la précédente est remise en service toute seule.
+La même commande. Les classements sont conservés, les salons ouverts sont fermés. Les pages déjà ouvertes chez les joueurs continuent de marcher : les fichiers des versions précédentes restent servis. Si la nouvelle version ne répond pas, la précédente est remise en service toute seule.
 
 Un niveau dont la piste a changé repart avec un classement vide : l'ancien fichier reste dans `scores/`.
 
@@ -51,7 +51,7 @@ bash /opt/motorcoop/current/deploy/uninstall.sh --purge   # efface tout
 
 ## Réglages
 
-Une variable par ligne dans `/etc/motorcoop.env`, puis `systemctl restart motorcoop`. Avec pm2 : dans `deploy/ecosystem.config.cjs`. Après un changement de `PORT`, relance la commande d'installation : elle accorde nginx.
+Une variable par ligne dans `/etc/motorcoop.env`, puis `systemctl restart motorcoop`. Avec pm2 : dans `~/apps/motorcoop-data/motorcoop.env`, puis `pm2 restart ~/apps/motorcoop/deploy/ecosystem.config.cjs --update-env`. Après un changement de `PORT`, relance la commande d'installation : elle accorde nginx.
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -67,6 +67,21 @@ Une variable par ligne dans `/etc/motorcoop.env`, puis `systemctl restart motorc
 ## Sauvegarder
 
 Tout est dans le dossier `DATA_DIR` : des fichiers JSON, copiables pendant que le jeu tourne.
+
+## Retirer un pseudo ou un tricheur du classement
+
+Pas besoin d'arrêter le jeu, il relit le fichier dès qu'il change. Remplace `Insulte` par le pseudo à retirer :
+
+```sh
+cd /var/lib/motorcoop            # ~/apps/motorcoop-data avec pm2
+grep -n -B 4 -A 10 '"Insulte"' scores/*.json
+```
+
+1. Note l'`id` de la ligne, puis ouvre le fichier indiqué et retire le bloc entier, de `{` à `},`. S'il est le dernier de la liste, retire aussi la virgule qui le précède.
+2. Efface son fantôme : `rm ghosts/<id>.json`.
+3. Rouvre le classement dans le jeu. Si rien n'a changé, il manque ou il reste une virgule : le jeu garde alors l'ancien classement et le dit dans son journal.
+
+Les 50 premiers temps sont affichés, 300 sont gardés : quand tu retires des lignes, les suivantes remontent toutes seules. Un même visiteur ne peut ajouter que douze lignes par jour à un niveau.
 
 ## En cas de problème
 
@@ -97,7 +112,7 @@ Elle contient le jeu construit, le serveur et `ws`, sa seule dépendance : pas d
 
 ### 2. Lancer le jeu
 
-Vérifie d'abord que le port est libre : `ss -ltn | grep 8787` ne doit rien afficher. Sinon, choisis-en un autre et remplace 8787 partout ci-dessous et dans le fichier nginx.
+Vérifie d'abord que le port est libre : `ss -ltn | grep 8787` ne doit rien afficher. Sinon, choisis-en un autre : `PORT` dans les [réglages](#réglages), avant de lancer le jeu, et 8787 à remplacer dans le fichier nginx.
 
 **Avec pm2 :**
 
@@ -146,6 +161,16 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ### Mettre à jour, désinstaller
 
-Pour mettre à jour, refais l'archive et copie-la, efface l'ancien dossier `dist`, décompresse au même endroit, puis `pm2 restart motorcoop` ou `sudo systemctl restart motorcoop`.
+Pour mettre à jour, refais l'archive et copie-la, puis, avec pm2 :
+
+```sh
+cd ~/apps                                                  # /opt avec systemd, et « sudo » devant chaque commande
+rm -rf motorcoop/dist.old && mv motorcoop/dist motorcoop/dist.old
+tar xzf /tmp/motorcoop.tar.gz                              # ajoute --no-same-owner avec systemd
+cp -n motorcoop/dist.old/client/assets/*-????????.* motorcoop/dist/client/assets/
+pm2 restart motorcoop/deploy/ecosystem.config.cjs --update-env    # sudo systemctl restart motorcoop avec systemd
+```
+
+L'avant-dernière ligne garde les fichiers de la version précédente pour les pages déjà ouvertes chez les joueurs. Tes réglages ne sont pas dans l'archive, la mise à jour n'y touche pas.
 
 Pour désinstaller, retire la ligne `include` et recharge nginx, puis `pm2 delete motorcoop && pm2 save` ou `sudo systemctl disable --now motorcoop`, et efface le dossier du jeu.

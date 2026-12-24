@@ -5,10 +5,11 @@ import type { BikeView, DecorDef, LevelDef, MechView, Pose, SimEvent, WorldView 
 import type { FaceSet, PlayerLook } from '@shared/cosmetics';
 import { settings } from '../store';
 import { BikeSprite } from './bike';
+import { resolutionFor, TIERS, type Quality, type Tier } from './tiers';
 import type { Actor, Stage } from './world/actors';
 import { Backdrop } from './world/backdrop';
 import { Bank } from './world/bank';
-import { Director, type Subject, type View } from './world/camera';
+import { Director, dropAhead, type Subject, type View } from './world/camera';
 import { Panel, Quads, Scene } from './world/core';
 import { buildDecor, decorArt } from './world/decor';
 import { dress } from './world/dress';
@@ -25,22 +26,7 @@ import { lerpBike, lerpMech, lerpPose, newBike } from './world/tween';
 import { buildTerrain, type Terrain } from './world/terrain';
 import { SKIN_LOOK, THEMES } from './world/theme';
 
-export type Quality = 'low' | 'medium' | 'high';
-
-interface Tier {
-  /** plafond de densité de pixels */
-  dpr: number;
-  lights: number;
-  dust: number;
-  /** relief déduit des textures */
-  detail: number;
-}
-const TIERS: Record<Quality, Tier> = {
-  low: { dpr: 1, lights: 3, dust: 0.35, detail: 0 },
-  medium: { dpr: 1.5, lights: 5, dust: 0.7, detail: 1 },
-  high: { dpr: 2, lights: 8, dust: 1, detail: 1 },
-};
-const ORDER: Quality[] = ['low', 'medium', 'high'];
+export type { Quality };
 
 /** Tout ce qui appartient au niveau chargé, libéré d'un bloc au suivant. */
 interface Loaded {
@@ -76,7 +62,6 @@ export class GameRenderer {
   private readonly observer: ResizeObserver;
   private L: Loaded | null = null;
   private quality: Quality;
-  private scaleK = 1;
   private follow: number[] = [0];
   private local: number[] = [];
   private splitMode: 'auto' | 'never' = 'auto';
@@ -90,11 +75,9 @@ export class GameRenderer {
   private ghostCur: BikeView | null = null;
   private readonly ghostView = newBike();
 
-  // mesures lissées pour stats() et autoQuality()
+  // mesures lissées pour stats()
   private msAvg = 8;
   private dtAvg = 1 / 60;
-  private slow = 0;
-  private fast = 0;
 
   private constructor(private readonly host: HTMLElement, renderer: WebGLRenderer, quality: Quality) {
     this.renderer = renderer;
@@ -108,16 +91,24 @@ export class GameRenderer {
   static async create(host: HTMLElement, opts: { quality?: Quality } = {}): Promise<GameRenderer> {
     const quality = opts.quality ?? 'high';
     const r = new WebGLRenderer();
+    const width = Math.max(1, host.clientWidth);
+    const height = Math.max(1, host.clientHeight);
     await r.init({
-      width: Math.max(1, host.clientWidth),
-      height: Math.max(1, host.clientHeight),
+      width,
+      height,
       antialias: quality !== 'low',
       autoDensity: true,
-      resolution: Math.min(devicePixelRatio || 1, TIERS[quality].dpr),
+      resolution: resolutionFor(quality, width, height, devicePixelRatio || 1),
       backgroundColor: 0x0b1216,
       powerPreference: 'high-performance',
       eventMode: 'none',
     });
+    if (!(r.gl instanceof WebGL2RenderingContext)) {
+      // Pixi se rabat sans rien dire sur WebGL 1, où aucun nuanceur du monde ne se compile : mieux vaut
+      // le message d'erreur de l'écran de jeu qu'une moto seule dans le noir
+      r.destroy({ removeView: true });
+      throw new Error('WebGL 2 indisponible');
+    }
     r.canvas.style.display = 'block';
     host.append(r.canvas);
     const g = new GameRenderer(host, r, quality);
@@ -288,8 +279,7 @@ export class GameRenderer {
       q.y = crashed ? b.ragdoll[0].y : b.chassis.y;
       q.vx = b.vx;
       q.vy = b.vy;
-      const g = s.ground.below(b.chassis.x, b.chassis.y);
-      q.up = b.airTicks > 6 && Number.isFinite(g) ? b.chassis.y - g : 0;
+      q.up = b.airTicks > 2 && !crashed ? dropAhead(s.ground, q) : 0;
     }
     for (let i = 0; i < views.mechs.length; i++) {
       if (cur.mechs[i]) lerpMech(views.mechs[i], prev.mechs[i] ?? cur.mechs[i], cur.mechs[i], alpha);
@@ -318,6 +308,7 @@ export class GameRenderer {
     s.dt = dt;
     s.tick = prev.tick + (cur.tick - prev.tick) * alpha;
     s.flashes = shake;
+    s.lights.steady = !shake;
     for (const q of L.quads) q.begin();
     for (const r of L.terrain.rigs) r.cull(s.x0, s.x1, s.y0, s.y1);
     for (const a of L.actors) a.update(s);
@@ -399,7 +390,7 @@ export class GameRenderer {
       rear.y = at.tail.y + l.lane.y;
       // après une chute, le phare grésille puis lâche
       const down = b.status === 'crashed';
-      beam.on = down ? (b.crashT < 70 && Math.sin(this.time * 57) > -0.2 ? 0.7 : 0) : 1;
+      beam.on = down ? (b.crashT < 70 && (!s.flashes || Math.sin(this.time * 57) > -0.2) ? 0.7 : 0) : 1;
       rear.on = down ? 0.3 : 0.45 + 0.55 * b.brake;
     }
     const g = this.ghost;
@@ -470,37 +461,12 @@ export class GameRenderer {
   setQuality(q: Quality): void {
     if (q === this.quality) return;
     this.quality = q;
-    this.scaleK = 1;
     this.applyQuality();
   }
   private applyQuality(): void {
     const s = this.L?.stage;
     if (s) s.dust.density = s.front.density = TIERS[this.quality].dust;
     this.resize();
-  }
-  /**
-   * Qualité automatique : à appeler une fois par seconde environ avec la durée moyenne d'une image (ms).
-   * Réduit d'abord la résolution, puis le niveau d'effets ; remonte seulement après une longue période fluide.
-   * Applique le changement et renvoie la qualité en vigueur.
-   */
-  autoQuality(ms: number): Quality {
-    const i = ORDER.indexOf(this.quality);
-    this.slow = ms > 21 ? this.slow + 1 : 0;
-    this.fast = ms < 17.4 && this.msAvg < 7 ? this.fast + 1 : 0;
-    if (this.slow >= 2) {
-      this.slow = 0;
-      if (this.scaleK > 0.75) {
-        this.scaleK -= 0.15;
-        this.resize();
-      } else if (i > 0) this.setQuality(ORDER[i - 1]);
-    } else if (this.fast >= 12) {
-      this.fast = 0;
-      if (this.scaleK < 1) {
-        this.scaleK = Math.min(1, this.scaleK + 0.15);
-        this.resize();
-      } else if (i < 2) this.setQuality(ORDER[i + 1]);
-    }
-    return this.quality;
   }
   /** ms = temps processeur d'une image ; drawCalls = maillages visibles, estimation du nombre d'appels */
   stats(): { fps: number; ms: number; drawCalls: number; quality: Quality; resolution: number } {
@@ -526,9 +492,14 @@ export class GameRenderer {
     if (this.dead) return;
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
-    const res = Math.max(0.5, Math.min(devicePixelRatio || 1, TIERS[this.quality].dpr) * this.scaleK);
+    const res = resolutionFor(this.quality, w, h, devicePixelRatio || 1);
     const { screen, resolution } = this.renderer;
-    if (screen.width !== w || screen.height !== h || resolution !== res) this.renderer.resize(w, h, res);
+    if (screen.width !== w || screen.height !== h || resolution !== res) {
+      this.renderer.resize(w, h, res);
+      // Pixi arrondit au pixel réel : avec une densité fractionnaire, il laisserait un liseré vide au bord
+      this.renderer.canvas.style.width = `${w}px`;
+      this.renderer.canvas.style.height = `${h}px`;
+    }
   }
   destroy(): void {
     if (this.dead) return;

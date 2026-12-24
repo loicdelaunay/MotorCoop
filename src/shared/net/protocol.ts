@@ -14,18 +14,27 @@ export const PROTOCOL = 1;
 export const MAX_MESSAGE = 16 * 1024;
 /** Une place reste réservée ce temps-là après une coupure. */
 export const GRACE_MS = 20_000;
+/** Celle de l'hôte hors partie : le temps de passer dans sa messagerie et d'y envoyer le code. */
+export const HOST_GRACE_MS = 10 * 60_000;
 export const DEFAULT_STUN = 'stun:stun.l.google.com:19302';
 
 // ───────────────────────── version ─────────────────────────
 
-/** Empreinte commune à tous les niveaux : un seul écart suffirait à désynchroniser une partie. */
-export function versionOf(levels: readonly LevelDef[]): string {
+/**
+ * Empreinte commune à tous les niveaux : un seul écart suffirait à désynchroniser une partie.
+ * `build` y ajoute celle du code client : un réglage de moto ne change ni les niveaux ni SIM_VERSION.
+ */
+export function versionOf(levels: readonly LevelDef[], build = ''): string {
   let h = 2166136261;
-  for (const l of levels) for (const c of `${l.id}:${levelHash(l)};`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const mix = (s: string) => {
+    for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  };
+  for (const l of levels) mix(`${l.id}:${levelHash(l)};`);
+  mix(build);
   return `${PROTOCOL}.${SIM_VERSION}.${(h >>> 0).toString(36)}`;
 }
 let cached: string | null = null;
-/** « protocole.simulation.niveaux » : deux joueurs doivent avoir exactement la même. */
+/** « protocole.simulation.niveaux » : deux joueurs doivent avoir exactement la même. Room y ajoute son fichier construit. */
 export const gameVersion = (): string => (cached ??= versionOf(LEVELS));
 const isVersion = (v: unknown): v is string => typeof v === 'string' && /^\d{1,6}\.\d{1,6}\.[0-9a-z]{1,13}$/.test(v);
 export const protocolOf = (version: string): number => Number(version.split('.')[0]);
@@ -99,7 +108,7 @@ export interface PeerPresence {
   on: boolean;
 }
 export type ServerMsg =
-  | { t: 'room'; code: string; me: 0 | 1; token: string; peer: PeerPresence | null; stun: string[]; graceMs: number }
+  | { t: 'room'; code: string; me: 0 | 1; token: string; peer: PeerPresence | null; stun: string[]; graceMs: number; hostGraceMs: number }
   | { t: 'peer'; id: number; on: boolean; gone?: 'left' | 'timeout' }
   | { t: 'signal'; d: RtcSignal }
   | { t: 'pong' }
@@ -176,6 +185,7 @@ export function parseServerMsg(raw: string): ServerMsg | null {
         peer: p && isInt(p.id, 1, 2 ** 31) ? { id: p.id, on: p.on === true } : null,
         stun,
         graceMs: isInt(o.graceMs, 0, 600_000) ? o.graceMs : GRACE_MS,
+        hostGraceMs: isInt(o.hostGraceMs, 0, 3_600_000) ? o.hostGraceMs : HOST_GRACE_MS,
       };
     }
     case 'peer':

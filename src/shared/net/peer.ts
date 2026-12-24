@@ -9,7 +9,9 @@ export type SessionMsg =
   /** l'hôte fixe le départ : dans `in` millisecondes */
   | { t: 'go'; match: number; in: number }
   /** onglet masqué ou téléphone en veille : la partie attend */
-  | { t: 'away'; match: number; on: boolean };
+  | { t: 'away'; match: number; on: boolean }
+  /** j'ai cessé de t'attendre : la partie est finie chez moi, inutile de m'attendre à ton tour */
+  | { t: 'ended'; match: number };
 
 export type PeerMsg =
   | SessionMsg
@@ -53,6 +55,7 @@ export function parsePeerMsg(raw: string, from: 0 | 1): PeerMsg | null {
     case 'loaded':
     case 'start':
     case 'up':
+    case 'ended':
       return isMatch(o.match) ? { t: o.t, match: o.match } : null;
     case 'go':
       return isMatch(o.match) && typeof o.in === 'number' && o.in >= 0 && o.in <= 5000 ? { t: 'go', match: o.match, in: o.in } : null;

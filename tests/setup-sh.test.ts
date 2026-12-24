@@ -141,7 +141,7 @@ function publish(version: string): string {
   const sha = createHash('sha1').update(version).digest('hex');
   const top = `src-${sha.slice(0, 7)}/MotorCoop-x`;
   cpSync('deploy', at(`${top}/deploy`), { recursive: true });
-  put(`${top}/package.json`, '{}');
+  put(`${top}/package.json`, JSON.stringify({ version: sha.slice(0, 8) }));
   put(`${top}/package-lock.json`, '{}');
   put(
     `${top}/tools/build-server.mjs`,
@@ -213,7 +213,11 @@ describe.skipIf(!ready)('setup.sh', { timeout: 120_000 }, () => {
     put(
       `dist/${name}/bin/npm`,
       `#!/bin/sh\n[ "$1" = ci ] || exit 9\nmkdir -p node_modules/ws node_modules/vite/bin && echo '{}' > node_modules/ws/package.json
-echo "require('fs').mkdirSync('dist/client', { recursive: true }); require('fs').writeFileSync('dist/client/index.html', 'MotorCoop')" > node_modules/vite/bin/vite.js\n`,
+cat > node_modules/vite/bin/vite.js <<'FIN'
+const fs = require('fs'), { version } = JSON.parse(fs.readFileSync('package.json'));
+fs.mkdirSync('dist/client/assets', { recursive: true }); fs.writeFileSync('dist/client/index.html', 'MotorCoop');
+for (const f of ['net-' + version + '.js', 'net-' + version + '.js.br', 'vendor-commun00.js', 'manifest.json']) fs.writeFileSync('dist/client/assets/' + f, version);
+FIN\n`,
       0o755,
     );
     const archive = `${name}.tar.${has('xz') ? 'xz' : 'gz'}`;
@@ -294,6 +298,21 @@ echo "require('fs').mkdirSync('dist/client', { recursive: true }); require('fs')
     expect(releases().sort()).toEqual([...shas].sort());
     expect(read('var/lib/motorcoop/temoin')).toBe('classement');
     expect(read(siteFile).match(/moto-coop\.conf/g)).toHaveLength(1);
+  });
+
+  it('sert encore les fichiers des versions précédentes aux pages déjà ouvertes, sans les empiler', async () => {
+    const v = (name: string) => createHash('sha1').update(name).digest('hex').slice(0, 8);
+    const names = (...versions: string[]) => [...versions.flatMap((x) => [`net-${v(x)}.js`, `net-${v(x)}.js.br`]), 'manifest.json', 'vendor-commun00.js'].sort();
+    const assets = () => readdirSync(at('opt/motorcoop/current/dist/client/assets')).sort();
+    // « quatre » a remplacé « trois », « deux » et « un », installées juste avant
+    expect(assets()).toEqual(names('un', 'deux', 'trois', 'quatre'));
+    // un nom fixe, ou commun aux deux versions, reste celui de la nouvelle
+    for (const f of ['manifest.json', 'vendor-commun00.js']) expect(read(`opt/motorcoop/current/dist/client/assets/${f}`), f).toBe(v('quatre'));
+    publish('cinq');
+    expect((await setup()).code).toBe(0);
+    expect(assets()).toEqual(names('deux', 'trois', 'quatre', 'cinq'));
+    publish('quatre');
+    expect((await setup()).code).toBe(0);
   });
 
   it('revient à la version précédente quand la nouvelle ne démarre pas', async () => {

@@ -1,13 +1,10 @@
 /** Connexion au serveur de salons : ouverture, reprise automatique après une coupure, battement de cœur. */
-import {
-  gameVersion,
-  parseServerMsg,
-  type ClientMsg,
-  type ServerMsg,
-} from '../../shared/net/protocol';
+import { parseServerMsg, type ClientMsg, type ServerMsg } from '../../shared/net/protocol';
 import { NetError, type NetErrorType } from './config';
 
 export type Welcome = Extract<ServerMsg, { t: 'room' }>;
+/** première demande : créer un salon ou en rejoindre un */
+export type Entry = Extract<ClientMsg, { t: 'create' | 'join' }>;
 export interface SignalingEvents {
   onMessage(m: ServerMsg): void;
   onBinary(b: Uint8Array): void;
@@ -26,6 +23,7 @@ const PONG_TIMEOUT_MS = 6000;
 
 export class Signaling {
   private ws: WebSocket | null = null;
+  private version = '';
   private welcome: Welcome | null = null;
   private closed = false;
   private attempt = 0;
@@ -48,7 +46,8 @@ export class Signaling {
   }
 
   /** Première connexion : rejette avec une NetError si le salon ne peut pas être créé ou rejoint. */
-  open(first: ClientMsg): Promise<void> {
+  open(first: Entry): Promise<void> {
+    this.version = first.v;
     return new Promise((resolve, reject) => {
       this.connect(first, resolve, (type) => {
         this.close();
@@ -68,6 +67,8 @@ export class Signaling {
     ws.binaryType = 'arraybuffer';
     this.pingSentAt = 0;
     let settled = false;
+    /** cette connexion-ci a obtenu sa place : elle seule peut la perdre */
+    let seated = false;
     const settle = (f: () => void) => {
       if (settled) return;
       settled = true;
@@ -89,6 +90,7 @@ export class Signaling {
         return;
       }
       if (m.t === 'room') {
+        seated = true;
         this.welcome = m;
         this.on.onWelcome(m);
         return settle(done);
@@ -103,7 +105,8 @@ export class Signaling {
       if (this.ws !== ws) return;
       this.ws = null;
       if (!settled) return settle(() => fail('offline'));
-      if (this.closed) return;
+      // un essai de reprise manqué a déjà lancé le suivant : ce n'est pas une nouvelle coupure
+      if (!seated || this.closed) return;
       this.on.onCut();
       this.lostAt = Date.now();
       this.attempt = 0;
@@ -115,14 +118,15 @@ export class Signaling {
     const w = this.welcome;
     if (this.closed || !w) return;
     // la place n'est gardée qu'un temps ; on insiste un peu plus au cas où les horloges diffèrent
-    if (Date.now() - this.lostAt > w.graceMs + 5000) {
+    const kept = w.me === 0 && !this.busy ? w.hostGraceMs : w.graceMs;
+    if (Date.now() - this.lostAt > kept + 5000) {
       this.close();
       return this.on.onDead('offline');
     }
     const wait = Math.min(4000, 250 * 2 ** this.attempt++);
     this.retryTimer = setTimeout(() => {
       this.connect(
-        { t: 'resume', v: gameVersion(), code: w.code, token: w.token },
+        { t: 'resume', v: this.version, code: w.code, token: w.token },
         () => undefined,
         (e) => {
           if (e === 'offline' || e === 'busy' || e === 'rate') return this.retry();

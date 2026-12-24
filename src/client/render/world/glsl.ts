@@ -116,6 +116,9 @@ void main() {
   float rain = uMisc.y * top;
   float wetness = clamp(max(gloss, rain * 0.62) + rain * smoothstep(0.5, 0.75, nz.r) * 0.3, 0.0, 1.0);
   int n = int(uMisc.x);
+  // Cône des projecteurs : on le découpe là où le relief APPARAÎT à l'écran, pas là où il est. Sur un mur du fond, que la
+  // perspective décale vers le point de fuite, le faisceau partirait sinon d'un point du vide, à un mètre du phare.
+  vec2 seen = (vP.xy - uEye.xy) * uEye.z / (uEye.z + vP.z);
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= n) break;
     vec3 d = uLP[i].xyz - vP;
@@ -125,7 +128,10 @@ void main() {
     w *= w;
     vec3 u = d / sqrt(q + 0.02);
     float s = 1.0;
-    if (uLD[i].w > 0.5) s = smoothstep(uLD[i].z - 0.08, uLD[i].z + 0.2, dot(-normalize(d.xy + vec2(0.0001)), uLD[i].xy)) * smoothstep(0.2, 9.0, q);
+    if (uLD[i].w > 0.5) {
+      vec2 e = seen - (uLP[i].xy - uEye.xy) * uEye.z / (uEye.z + uLP[i].z);
+      s = smoothstep(uLD[i].z - 0.08, uLD[i].z + 0.2, dot(normalize(e + vec2(0.0001)), uLD[i].xy)) * smoothstep(0.1, 9.0, dot(e, e));
+    }
     float nl = max(dot(N, u), 0.0) * 0.82 + 0.18;
     L += uLC[i].rgb * w * nl * s * mix(0.5, 1.0, ao);
     // traînée verticale de la lampe sur le sol mouillé
@@ -229,7 +235,7 @@ in vec2 vUV; // x en travers (-1..1), y le long du jet (0 = buse, 1 = bout)
 out vec4 finalColor;
 uniform sampler2D uNoise;
 uniform vec4 uEye;
-uniform vec4 uJet; // intensité 0..1, genre (0 feu, 1 vapeur, 2 coulée, 3 arc, 4 bain), longueur (m), demi-largeur (m)
+uniform vec4 uJet; // intensité 0..1, genre (0 feu, 1 vapeur, 2 coulée, 3 arc, 3.3 arc sans flashs, 4 bain), longueur (m), demi-largeur (m)
 float n2(vec2 p) { return texture(uNoise, p).r; }
 void main() {
   float t = uEye.w;
@@ -280,7 +286,8 @@ void main() {
     c += vec3(1.0, 0.7, 0.3) * smoothstep(0.93, 1.0, y) * 0.5;
     o = vec4(c, 1.0) * v;
   } else {
-    float q = floor(t * 22.0);
+    // l'arc saute 22 fois par seconde ; au plus 3 pour qui a coupé les flashs
+    float q = floor(t * (uJet.y > 3.1 ? 3.0 : 22.0));
     float s = 0.0;
     for (int i = 0; i < 3; i++) {
       float k = float(i);

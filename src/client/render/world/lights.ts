@@ -35,6 +35,8 @@ export const lamp = (o: Partial<Lamp> & { x: number; y: number }): Lamp => ({
 /** Toutes les lampes du niveau. Le nuanceur n'en reçoit que les plus utiles à la vue courante. */
 export class Lights {
   readonly list: Lamp[] = [];
+  /** réglage « secousses et flashs » coupé : les flammes éclairent sans vaciller */
+  steady = false;
   private readonly pick: (Lamp | null)[] = new Array<Lamp | null>(MAX_LIGHTS).fill(null);
   private readonly score = new Float32Array(MAX_LIGHTS);
 
@@ -43,7 +45,7 @@ export class Lights {
     return l;
   }
   level(l: Lamp, t: number): number {
-    if (l.flicker <= 0) return l.on;
+    if (l.flicker <= 0 || this.steady) return l.on;
     const f = Math.sin(t * 13.1 + l.phase * 7) * 0.5 + Math.sin(t * 23.7 + l.phase * 3) * 0.3 + Math.sin(t * 5.3 + l.phase) * 0.4;
     return l.on * (1 - l.flicker * 0.16 * (1 + f));
   }

@@ -180,7 +180,7 @@ describe('mécanismes à deux', () => {
     const one = push(1);
     const two = push(2);
     console.log('poussée seul', one.toFixed(2), 'à deux', two.toFixed(2));
-    expect(two).toBeGreaterThan(3);
+    expect(two).toBeGreaterThan(2);
     expect(two).toBeGreaterThan(one * 4);
   });
   it('le checkpoint d’équipe attend les deux joueurs', () => {

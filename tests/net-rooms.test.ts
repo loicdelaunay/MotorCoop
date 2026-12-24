@@ -1,6 +1,6 @@
 import { createServer, request, type IncomingMessage, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { addressKey, attachRooms, clientAddress, type RoomsOptions } from '../src/server/rooms';
 import { Frame, gameVersion, MAX_MESSAGE, PROTOCOL, type ServerMsg } from '../src/shared/net';
@@ -94,6 +94,13 @@ const join = async (l: Lab, code: string, extra = {}): Promise<[Client, Welcome]
   const c = await new Client(l.url).opened();
   return [c, await c.say({ t: 'join', v, code, ...extra }).get('room')];
 };
+/** Réponse à une demande qui doit être refusée ; `from` = adresse vue par un proxy de confiance. */
+const refusal = async (l: Lab, m: object, from?: string) => {
+  const c = (await new Client(l.url, from ? { 'X-Forwarded-For': from } : {}).opened()).say(m);
+  return (await c.get('error')).e;
+};
+/** Un code valable que ce salon ne porte pas. */
+const wrong = (code: string) => (code === 'BBBC' ? 'BBBD' : 'BBBC');
 
 describe('vie d’un salon', () => {
   it('créer, rejoindre, se parler, partir', async () => {
@@ -166,7 +173,7 @@ describe('vie d’un salon', () => {
     expect(p.id).not.toBe(id);
     expect(l.rooms.stats().rooms).toBe(1);
   });
-  it('délai de grâce écoulé : invité oublié, puis salon fermé sans l’hôte', async () => {
+  it('délai de grâce écoulé en partie : invité oublié, puis salon fermé sans l’hôte', async () => {
     const l = await lab({ limits: { graceMs: 200 } });
     const [a, wa] = await create(l);
     const [b] = await join(l, wa.code);
@@ -175,9 +182,41 @@ describe('vie d’un salon', () => {
     expect((await a.get('peer')).gone).toBeUndefined();
     expect((await a.get('peer')).gone).toBe('timeout');
     const [c] = await join(l, wa.code);
+    await a.say({ t: 'ping', busy: true }).get('pong');
     a.ws.terminate();
     expect((await c.get('error', 2000)).e).toBe('closed');
     expect(l.rooms.stats().rooms).toBe(0);
+  });
+  it('hôte parti envoyer le code : le salon l’attend, son ami peut entrer, puis ils se retrouvent', async () => {
+    const l = await lab({ limits: { graceMs: 100, hostGraceMs: 1500 } });
+    const [a, wa] = await create(l);
+    expect(wa).toMatchObject({ graceMs: 100, hostGraceMs: 1500 });
+    a.ws.terminate();
+    await sleep(400);
+    const [b, wb] = await join(l, wa.code);
+    expect(wb.peer?.on).toBe(false);
+    const back = (await new Client(l.url).opened()).say({ t: 'resume', v, code: wa.code, token: wa.token });
+    expect(await back.get('room')).toMatchObject({ me: 0, peer: { on: true } });
+    expect(await b.get('peer')).toEqual({ t: 'peer', id: wb.peer!.id, on: true });
+    // mais pas indéfiniment
+    back.ws.terminate();
+    expect((await b.get('error')).e).toBe('closed');
+    expect(l.rooms.stats().rooms).toBe(0);
+  });
+  it('salons désertés : ils cèdent leur place quand on en manque, les autres non', async () => {
+    const l = await lab({ maxRooms: 3, limits: { graceMs: 100, roomsPerAddress: 2 } });
+    const [a, wa] = await create(l);
+    const [, wb] = await create(l);
+    expect(await refusal(l, { t: 'create', v })).toBe('limit');
+    a.ws.terminate();
+    await sleep(30);
+    // une simple coupure ne fait pas perdre son salon
+    expect(await refusal(l, { t: 'create', v })).toBe('limit');
+    await sleep(200);
+    await create(l);
+    expect(l.rooms.stats().rooms).toBe(2);
+    expect(await refusal(l, { t: 'join', v, code: wa.code })).toBe('not-found');
+    await join(l, wb.code);
   });
   it('salon inactif expiré, connexion muette ou morte coupée', async () => {
     const l = await lab({ limits: { idleMs: 300, heartbeatMs: 100, helloMs: 200 } });
@@ -289,6 +328,40 @@ describe('clients hostiles', () => {
     // même le bon code est refusé pendant la pénalité : la réponse ne révèle rien
     const c = (await new Client(l.url).opened()).say({ t: 'join', v, code: wa.code });
     expect((await c.get('error')).e).toBe('rate');
+    // sauf pour qui prouve qu'il y a déjà sa place (page rechargée)
+    expect((await join(l, wa.code, { token: wa.token }))[1].me).toBe(0);
+  });
+  it('balayage depuis tout un bloc IPv6, ou depuis beaucoup d’adresses : freiné aussi', async () => {
+    const l = await lab({ trustProxy: 1, limits: { badJoinsPerMinute: 2, badJoinsPerBlock: 4, badJoinsTotal: 7 } });
+    const [, wa] = await create(l);
+    const bad = { t: 'join', v, code: wrong(wa.code) };
+    const seen: string[] = [];
+    for (let i = 1; i <= 6; i++) seen.push(await refusal(l, bad, `2001:db8:1:${i}::1`));
+    expect(seen).toEqual([...Array(4).fill('not-found'), 'rate', 'rate']);
+    // le bloc voisin n'est pas puni…
+    expect(await refusal(l, bad, '2001:db8:2:1::1')).toBe('not-found');
+    // …jusqu'à ce que le total de tout le monde soit atteint
+    for (const ip of ['192.0.2.1', '192.0.2.2']) expect(await refusal(l, bad, ip)).toBe('not-found');
+    expect(await refusal(l, bad, '192.0.2.3')).toBe('rate');
+  });
+  it('reprises impossibles après un redémarrage : elles ne bloquent pas les nouveaux venus', async () => {
+    const l = await lab({ limits: { badJoinsPerMinute: 3, badJoinsTotal: 3 } });
+    const [, wa] = await create(l);
+    for (let i = 0; i < 6; i++) expect(await refusal(l, { t: 'resume', v, code: wrong(wa.code), token: 'x'.repeat(24) })).toBe('not-found');
+    await join(l, wa.code);
+  });
+  it('horloge du serveur reculée : personne n’est expulsé', async () => {
+    const l = await lab();
+    const [a] = await create(l);
+    const real = Date.now;
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() - 60_000);
+    try {
+      a.say({ t: 'ping', busy: false });
+      await new Promise((r) => a.ws.once('message', r));
+      expect(a.msgs).toEqual([{ t: 'pong' }]);
+    } finally {
+      spy.mockRestore();
+    }
   });
   it('limites par adresse et limite globale', async () => {
     const l = await lab({ maxRooms: 3, limits: { roomsPerAddress: 2 } });
@@ -313,6 +386,23 @@ describe('clients hostiles', () => {
     let cut = false;
     for (let round = 0; round < 60 && !cut; round++) {
       for (let i = 0; i < 40; i++) a.ws.send(Buffer.alloc(16_000, Frame.Data));
+      await sleep(20);
+      cut = a.msgs.some((m) => m.t === 'peer' && !m.on);
+    }
+    expect(cut).toBe(true);
+    expect(a.ws.readyState).toBe(WebSocket.OPEN);
+  });
+  it('joueur qui ne lit plus mais parle encore : les messages du salon ne s’empilent pas non plus', async () => {
+    const l = await lab({ limits: { hardBacklog: 256 * 1024, bytesPerS: 1e9, byteBurst: 1e9, messagesPerS: 1e6, messageBurst: 1e6 } });
+    const [a, wa] = await create(l);
+    const [b] = await join(l, wa.code);
+    await a.get('peer');
+    b.ws.pause();
+    const offer = JSON.stringify({ t: 'signal', d: { g: 1, k: 'offer', sdp: 'x'.repeat(11_900) } });
+    let cut = false;
+    for (let round = 0; round < 60 && !cut; round++) {
+      for (let i = 0; i < 50; i++) a.say(offer);
+      b.say({ t: 'ping', busy: true });
       await sleep(20);
       cut = a.msgs.some((m) => m.t === 'peer' && !m.on);
     }

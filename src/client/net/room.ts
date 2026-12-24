@@ -5,23 +5,31 @@
 import { signal, type Signal } from '@preact/signals';
 import { levelHash } from '../../shared/api';
 import { sanitizeLook, type FaceSet, type PlayerLook } from '../../shared/cosmetics';
-import { levelById } from '../../shared/levels';
+import { levelById, LEVELS } from '../../shared/levels';
 import { Blob as BlobKind } from '../../shared/net/frames';
 import { cleanFace, parsePeerMsg, type PeerMsg } from '../../shared/net/peer';
-import { DEFAULT_STUN, gameVersion, GRACE_MS, normalizeCode, type ClientMsg, type PeerPresence, type ServerMsg } from '../../shared/net/protocol';
+import {
+  DEFAULT_STUN,
+  GRACE_MS,
+  HOST_GRACE_MS,
+  normalizeCode,
+  versionOf,
+  type PeerPresence,
+  type ServerMsg,
+} from '../../shared/net/protocol';
 import { initPhysics } from '../../shared/sim/sim';
 import type { GameSession, InputSource } from '../game/session';
-import { netConfig, NetError, socketUrl, type NetErrorType } from './config';
+import { buildOf, netConfig, NetError, socketUrl, type NetErrorType } from './config';
 import { Direct, rtcAvailable } from './direct';
 import { Link, type Pipe } from './link';
 import { RollbackSession, warmUp, type SessionPort, type Waiting } from './rollback';
-import { Signaling, type Welcome } from './signaling';
+import { Signaling, type Entry, type Welcome } from './signaling';
 import { forgetSeat, keepSeat, leaveSeat, seatToken } from './seat';
 import './texts';
 
 export interface RoomPlayer {
   look: PlayerLook;
-  /** visage webcam, reçu un peu après le look ; null tant qu'il n'est pas là ou si le pilote n'en a pas */
+  /** visage webcam, reçu quand le pilote se dit prêt ; null tant qu'il n'est pas là ou s'il n'en a pas */
   face: FaceSet | null;
   ready: boolean;
   /** false pendant une coupure ; sa place lui est gardée */
@@ -56,11 +64,13 @@ const SILENT_MS = 1500;
 const LOAD_TIMEOUT_MS = 45_000;
 /** On attend le visage du coéquipier avant de lancer, mais pas indéfiniment. */
 const FACE_WAIT_MS = 4000;
+/** Calculée ici parce que ce fichier importe la simulation : le nom du fichier construit change avec elle. */
+const VERSION = versionOf(LEVELS, buildOf(import.meta.url));
 
 export class Room {
   /** Crée un salon ; l'appelant devient l'hôte. Rejette avec une NetError. */
   static create(look: PlayerLook): Promise<Room> {
-    return Room.enter({ t: 'create', v: gameVersion() }, look);
+    return Room.enter({ t: 'create', v: VERSION }, look);
   }
   /** Rejoint un salon. Rejette avec une NetError (code inconnu, salon complet, version différente…). */
   static async join(code: string, look: PlayerLook): Promise<Room> {
@@ -68,11 +78,17 @@ export class Room {
     if (!c) throw new NetError('not-found');
     // page rechargée par mégarde : on reprend sa place au lieu de la trouver occupée par soi-même
     const token = await seatToken(c);
-    return Room.enter(token ? { t: 'join', v: gameVersion(), code: c, token } : { t: 'join', v: gameVersion(), code: c }, look);
+    return Room.enter(token ? { t: 'join', v: VERSION, code: c, token } : { t: 'join', v: VERSION, code: c }, look);
   }
-  private static async enter(first: ClientMsg, look: PlayerLook): Promise<Room> {
+  private static async enter(first: Entry, look: PlayerLook): Promise<Room> {
     const r = new Room(look);
-    await r.sig.open(first);
+    try {
+      await r.sig.open(first);
+    } catch (e) {
+      // personne ne recevra ce salon : sans cela, sa minuterie tournerait jusqu'à la fermeture de la page
+      r.shut(null);
+      throw e;
+    }
     return r;
   }
 
@@ -88,6 +104,9 @@ export class Room {
   private readonly timer: ReturnType<typeof setInterval>;
   private stun: string[] = [DEFAULT_STUN];
   private graceMs = GRACE_MS;
+  private hostGraceMs = HOST_GRACE_MS;
+  /** début de la coupure avec le serveur */
+  private cutAt = 0;
 
   private peerId = 0;
   /** le serveur voit le coéquipier connecté : le relais fonctionne */
@@ -102,6 +121,11 @@ export class Room {
   private face: FaceSet | null = null;
   /** dernier visage envoyé à CE coéquipier */
   private faceSent: FaceSet | null = null;
+  /**
+   * On s'est dit prêt avec CE coéquipier. Un code de quatre lettres peut se deviner : avant cet accord, le
+   * visage webcam ne part pas vers quelqu'un qui vient d'entrer.
+   */
+  private accepted = false;
   private peerFaceComing = false;
 
   private match = 0;
@@ -126,7 +150,10 @@ export class Room {
       onWelcome: (w) => this.onWelcome(w),
       onMessage: (m) => this.onServer(m),
       onBinary: (b) => this.link?.receive('relay', b),
-      onCut: () => this.patch({ online: false }),
+      onCut: () => {
+        this.cutAt = performance.now();
+        this.patch({ online: false });
+      },
       onDead: (type) => this.loseServer(type),
     });
     this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -147,7 +174,7 @@ export class Room {
   }
 
   // ───────────────────────── actions de l'interface ─────────────────────────
-  /** face n'est envoyé que si le pilote a choisi son visage webcam (look.face = -1). */
+  /** face n'est envoyé que si le pilote a choisi son visage webcam (look.face = -1), et une fois prêt. */
   setLook(look: PlayerLook, face: FaceSet | null): void {
     this.look = sanitizeLook(look, this.me);
     this.face = this.look.face < 0 && face ? cleanFace(face) : null;
@@ -168,7 +195,12 @@ export class Room {
     if (this.closed) return;
     this.patchPlayer(this.me, { ready });
     this.patch({ error: null });
+    const reveal = ready && this.peerId !== 0 && !this.accepted;
+    if (reveal) this.accepted = true;
+    // annoncé avant « prêt », pour que l'autre l'attende ; envoyé après, pour ne pas retarder « prêt »
+    if (reveal && this.face) this.announceLook();
     this.link?.send({ t: 'ready', on: ready, level: this.state.peek().levelId } satisfies PeerMsg);
+    if (reveal) this.sendFace();
     this.startIfReady();
   }
   /** Appelé à chaque début de partie, avec une session prête à jouer. */
@@ -240,6 +272,7 @@ export class Room {
     const first = this.code === '';
     this.stun = netConfig.stun ?? w.stun;
     this.graceMs = w.graceMs;
+    this.hostGraceMs = w.hostGraceMs;
     keepSeat(w.code, w.token);
     if (first) {
       this.look = sanitizeLook(this.look, w.me);
@@ -288,6 +321,8 @@ export class Room {
   /** Un coéquipier arrive (ou revient après avoir rechargé sa page) : tout repart de zéro avec lui. */
   private meet(id: number): void {
     this.dropPeer('peer-left');
+    // il a rechargé sa page pendant la préparation du niveau : cette partie-là n'aura pas lieu
+    if (this.state.peek().step === 'loading') this.patch({ step: 'waiting' });
     this.peerId = id;
     const link = new Link({
       now: () => performance.now(),
@@ -324,7 +359,7 @@ export class Room {
       direct.start();
     }
 
-    link.send({ t: 'hello', v: gameVersion() } satisfies PeerMsg);
+    link.send({ t: 'hello', v: VERSION } satisfies PeerMsg);
     this.sendLook();
     const { levelId, players } = this.state.peek();
     if (this.me === 0) link.send({ t: 'level', id: levelId } satisfies PeerMsg);
@@ -341,6 +376,7 @@ export class Room {
     this.peerId = 0;
     this.peerGone = false;
     this.faceSent = null;
+    this.accepted = false;
     this.peerFaceComing = false;
     this.loading = null;
     this.session?.end(why);
@@ -368,8 +404,14 @@ export class Room {
   }
 
   private sendLook(): void {
-    if (!this.link) return;
-    this.link.send({ t: 'look', look: this.look, face: this.face !== null } satisfies PeerMsg);
+    this.announceLook();
+    this.sendFace();
+  }
+  private announceLook(): void {
+    this.link?.send({ t: 'look', look: this.look, face: this.accepted && this.face !== null } satisfies PeerMsg);
+  }
+  private sendFace(): void {
+    if (!this.link || !this.accepted) return;
     if (this.face && this.face !== this.faceSent) this.link.sendBlob(BlobKind.Face, new TextEncoder().encode(JSON.stringify(this.face)));
     this.faceSent = this.face;
   }
@@ -379,7 +421,7 @@ export class Room {
     const fromHost = this.you === 0;
     switch (m.t) {
       case 'hello':
-        if (m.v !== gameVersion()) this.shut('version');
+        if (m.v !== VERSION) this.shut('version');
         return;
       case 'look': {
         const old = s.players[this.you];
@@ -401,6 +443,9 @@ export class Room {
         if (this.loading?.match === m.match) {
           this.loading.theirs = true;
           this.beginIfLoaded();
+        } else if (s.step === 'lobby') {
+          // son « retour au salon » a croisé notre « load » : il prépare une partie abandonnée ici
+          this.link?.send({ t: 'lobby' } satisfies PeerMsg);
         }
         return;
       case 'start':
@@ -422,7 +467,10 @@ export class Room {
     if (kind === BlobKind.State) return this.session?.receiveState(bytes);
     this.peerFaceComing = false;
     try {
-      this.patchPlayer(this.you, { face: cleanFace(JSON.parse(new TextDecoder().decode(bytes))) });
+      const face = cleanFace(JSON.parse(new TextDecoder().decode(bytes)));
+      this.patchPlayer(this.you, { face });
+      // arrivé après le départ : l'écran de jeu surveille les visages de la session
+      if (this.session && this.session.looks[this.you].face < 0) this.session.faces[this.you] = face;
     } catch {
       /* visage illisible : le pilote garde son visage dessiné */
     }
@@ -538,6 +586,9 @@ export class Room {
       link.tick();
       this.checkPeer(link);
       this.startIfReady();
+    } else if (this.code !== '') {
+      // seul dans le salon : sans cet avertissement, l'hôte partagerait un code peut-être déjà mort
+      this.setWaiting(this.state.peek().online ? null : { reason: 'self', left: this.left(this.me, performance.now() - this.cutAt) });
     }
     if (this.loading && performance.now() - this.loading.since > LOAD_TIMEOUT_MS) this.failLoad(this.loading.match, 'internal');
     this.publish(false);
@@ -547,13 +598,19 @@ export class Room {
     const silent = silence > SILENT_MS;
     this.patchPlayer(this.you, { present: !silent });
     if (this.serverGone && !this.directAlive()) return this.shut(this.serverGone);
-    // le serveur a déjà libéré sa place, ou ne nous répond plus : c'est à nous de conclure
-    if ((this.peerGone && silent) || silence > this.graceMs + 5000) return this.farewell('peer-lost');
+    // Le serveur a déjà libéré sa place : c'est à nous de conclure. Sinon c'est à lui, qui seul sait si la place
+    // est encore gardée : renoncer ici laisserait revenir quelqu'un qui croit n'être jamais parti.
+    if (this.peerGone && silent) return this.farewell('peer-lost');
     const online = this.state.peek().online;
     const s = this.state.peek().step === 'playing' ? this.session : null;
     if (s && !s.over) this.setWaiting(s.waiting && { reason: s.waiting.reason === 'lost' && !online ? 'self' : s.waiting.reason, left: s.waiting.left });
-    else if (silent) this.setWaiting({ reason: online ? 'lost' : 'self', left: Math.max(0, Math.ceil((this.graceMs - silence) / 1000)) });
+    else if (silent) this.setWaiting({ reason: online ? 'lost' : 'self', left: this.left(online ? this.you : this.me, silence) });
     else this.setWaiting(null);
+  }
+  /** Secondes pendant lesquelles la place de ce joueur, absent depuis `ms`, est encore gardée. */
+  private left(seat: 0 | 1, ms: number): number {
+    const kept = seat === 0 && this.state.peek().step !== 'playing' ? this.hostGraceMs : this.graceMs;
+    return Math.max(0, Math.ceil((kept - ms) / 1000));
   }
   /** Chemin et latence : deux fois par seconde suffisent, chaque changement redessine l'interface. */
   private publish(now: boolean): void {
@@ -562,6 +619,8 @@ export class Room {
     this.publishedAt = t;
     const active = this.link?.active ?? null;
     const transport = !this.link ? 'none' : active === 'p2p' ? 'p2p' : t < this.directDeadline || !active ? 'connecting' : 'relay';
-    this.patch({ transport, rttMs: Math.round(this.link?.rttMs ?? 0) });
+    const rtt = this.link?.rttMs ?? 0;
+    // 0 veut dire « pas encore mesuré » : moins d'une demi-milliseconde compte pour une
+    this.patch({ transport, rttMs: rtt > 0 ? Math.max(1, Math.round(rtt)) : 0 });
   }
 }

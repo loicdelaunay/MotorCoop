@@ -21,6 +21,13 @@ export function socketUrl(): string {
   return u.href;
 }
 
+/**
+ * Empreinte du code client, lue dans le nom du fichier construit (« net-Ci9vdDPv.js »). Vite la calcule sur le
+ * contenu, qui cite par leur nom tous les fichiers importés : elle change donc aussi avec la physique et les
+ * motos. Vide en développement, où tout le monde lit les mêmes sources.
+ */
+export const buildOf = (url: string): string => /-([\w-]{8})\.js$/.exec(url)?.[1] ?? '';
+
 export type NetErrorType =
   | RoomErrorCode
   /** serveur injoignable */

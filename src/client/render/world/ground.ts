@@ -1,5 +1,8 @@
 import type { Skin, SolidDef } from '@shared/types';
 
+/** pas de calcul d'une trajectoire de chute (s) */
+const STEP = 1 / 30;
+
 /** Index des solides fixes : « quel est le sol sous ce point ? », pour les ombres, étais, câbles, étincelles et le décor. */
 export class Ground {
   private readonly buckets = new Map<number, number[]>();
@@ -46,6 +49,20 @@ export class Ground {
   /** surface la plus haute en x */
   top(x: number): number {
     return this.below(x, Infinity);
+  }
+  /** altitude du sol que rencontrera un corps en chute libre lancé de (x, y), ou -Infinity s'il ne touche rien d'ici `ahead` secondes */
+  landing(x: number, y: number, vx: number, vy: number, g: number, ahead: number): number {
+    // les roues touchent quand le châssis est encore à 0,6 m du sol
+    let from = y - 0.6;
+    for (let t = STEP; t <= ahead; t += STEP) {
+      const to = y - 0.6 + vy * t - (g * t * t) / 2;
+      if (to < from) {
+        const h = this.below(x + vx * t, from);
+        if (h >= to) return h;
+      }
+      from = to;
+    }
+    return -Infinity;
   }
   /** matière du solide qui contient ce point */
   skinAt(x: number, y: number): Skin | null {

@@ -21,8 +21,9 @@ export interface LoopPoints {
  * Cherche où recoller la fin d'une piste sur son début.
  * 1. On écarte les silences et le fondu final. 2. On glisse la fin par pas de 10 ms jusqu'à ce que
  * ses attaques tombent en face de celles du début : le recouvrement reste en rythme.
+ * Chaque `yield` est un endroit où l'on peut rendre la main à l'affichage.
  */
-export function findLoop(b: AudioBuffer): LoopPoints {
+function* scan(b: AudioBuffer): Generator<void, LoopPoints, void> {
   const sr = b.sampleRate;
   const hop = Math.round(sr / 100);
   const l = b.getChannelData(0);
@@ -40,6 +41,7 @@ export function findLoop(b: AudioBuffer): LoopPoints {
     s = (2 * s) / hop;
     sum += s;
     level[i] = Math.sqrt(s);
+    if (i % 64 === 63) yield;
   }
   const whole: LoopPoints = { start: 0, end: b.duration, overlap: 0, rms: Math.sqrt(sum / Math.max(1, n)) };
   // moyenne sur une demi-seconde : ignore les respirations entre deux notes
@@ -51,7 +53,8 @@ export function findLoop(b: AudioBuffer): LoopPoints {
     if (i >= W) acc -= level[i - W];
     smooth[i] = acc / Math.min(W, i + 1);
   }
-  const median = [...smooth].sort((a, z) => a - z)[n >> 1];
+  const median = smooth.slice().sort()[n >> 1];
+  yield;
   let a = 0;
   while (a < n - 1 && level[a] < median * 0.12) a++;
   let z = n - 1;
@@ -79,8 +82,34 @@ export function findLoop(b: AudioBuffer): LoopPoints {
       best = score;
       at = p;
     }
+    if (p % 16 === 0) yield;
   }
   return { start: a / 100, end: at / 100 + OVERLAP, overlap: OVERLAP, rms: whole.rms };
+}
+
+/** Tout le calcul d'une traite. */
+export function findLoop(b: AudioBuffer): LoopPoints {
+  const g = scan(b);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+/** temps pris d'affilée sur le fil principal (ms) : un quart d'image, même quand le niveau tourne déjà */
+const SLICE = 4;
+/**
+ * Le même calcul par petites tranches : d'un bloc, il figerait l'image plus de 100 ms sur un téléphone, en plein
+ * compte à rebours. Onglet caché, il n'y a plus d'image à ménager et les minuteries sont ralenties : on finit d'un coup.
+ */
+export async function findLoopGently(b: AudioBuffer): Promise<LoopPoints> {
+  const g = scan(b);
+  for (let t = performance.now(); ; ) {
+    const r = g.next();
+    if (r.done) return r.value;
+    if (performance.now() - t < SLICE || document.hidden) continue;
+    await new Promise((go) => setTimeout(go, 0));
+    t = performance.now();
+  }
 }
 
 /** Courbe de fondu à puissance constante. */
@@ -167,6 +196,8 @@ class LoopingTrack {
 export class Music {
   private readonly duckNode: GainNode;
   private want: TrackId | null = null;
+  /** chargement en cours, abandonné dès qu'une autre piste est demandée */
+  private loading: AbortController | null = null;
   private now: LoopingTrack | null = null;
   private readonly cache = new Map<string, AudioBuffer>();
   private readonly points = new Map<string, LoopPoints>();
@@ -180,19 +211,21 @@ export class Music {
   }
 
   /** null si la piste n'existe pas ou ne se charge pas : l'appelant prend alors la boucle de secours. */
-  private async fetchTrack(key: string): Promise<AudioBuffer | null> {
+  private async fetchTrack(key: string, signal?: AbortSignal): Promise<AudioBuffer | null> {
     const old = this.cache.get(key);
     if (old) return old;
     const m = await manifest();
     if (!m.music?.[key]) return null;
     try {
-      const r = await fetch(musicUrl(key));
+      const r = await fetch(musicUrl(key), { signal });
       if (!r.ok) return null;
       const data = await r.arrayBuffer();
       // sur téléphone, décoder à 32 kHz économise 15 Mo par piste sans différence audible
       const small = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
       const decoder = small ? new OfflineAudioContext(2, 1, 32000) : this.mix.ctx;
       const b = await decoder.decodeAudioData(data);
+      // le décodage, lui, ne s'interrompt pas : son résultat ne doit pas rester en mémoire à côté de la bonne piste
+      if (signal?.aborted) return null;
       this.cache.set(key, b);
       return b;
     } catch {
@@ -203,21 +236,31 @@ export class Music {
   async play(track: TrackId | null): Promise<void> {
     if (track === this.want) return;
     this.want = track;
+    this.loading?.abort();
+    this.loading = null;
     if (track === null) {
       this.now?.stop(1.2);
       this.now = null;
       return;
     }
-    let buffer = await this.fetchTrack(track);
+    const { signal } = (this.loading = new AbortController());
+    let buffer = await this.fetchTrack(track, signal);
+    // l'utilisateur a pu changer d'écran pendant le chargement
+    if (signal.aborted) return;
     let seamless = false;
     if (!buffer) {
       buffer = await this.mix.bank.load(`song/${track}`);
       seamless = true;
     }
-    // l'utilisateur a pu changer d'écran pendant le chargement
-    if (this.want !== track) return;
     let points = this.points.get(track);
-    if (!points) this.points.set(track, (points = findLoop(buffer)));
+    if (!points) this.points.set(track, (points = await findLoopGently(buffer)));
+    if (signal.aborted) {
+      if (this.want !== track) {
+        this.cache.delete(track);
+        this.mix.bank.forget(`song/${track}`);
+      }
+      return;
+    }
     this.now?.stop(1.6);
     this.now = new LoopingTrack(this.mix.ctx, this.duckNode, buffer, points, seamless || points.overlap === 0, 1.4);
     // une piste décodée pèse 50 Mo : on ne garde que celle qui joue
@@ -280,6 +323,7 @@ export class Music {
 
   dispose(): void {
     this.want = null;
+    this.loading?.abort();
     this.stopJingle();
     this.now?.stop(0.1);
     this.now = null;

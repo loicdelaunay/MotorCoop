@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deflateSync } from 'node:zlib';
+import { buildOf } from '../src/client/net/config';
 import { Link, type Pipe, type PipeKind } from '../src/client/net/link';
 import { EventGate } from '../src/client/net/events';
 import { defaultLook } from '../src/shared/cosmetics';
@@ -71,6 +72,15 @@ describe('version', () => {
     // le décor n'a aucun effet sur la simulation
     expect(versionOf([{ ...a, decor: [] }, ...rest])).toBe(gameVersion());
   });
+  it('change avec le fichier construit, donc avec la physique', () => {
+    const built = (hash: string) => versionOf(LEVELS, buildOf(`https://exemple.fr/moto-coop/assets/net-${hash}.js`));
+    expect(built('Ci9vdDPv')).not.toBe(built('DvJ-TaO-'));
+    expect(built('Ci9vdDPv')).toBe(built('Ci9vdDPv'));
+    // le serveur doit l'accepter telle quelle
+    expect(parseClientMsg(JSON.stringify({ t: 'create', v: built('Ci9vdDPv') }))).not.toBeNull();
+    // sources servies une à une (développement, tests) : pas d'empreinte dans le nom
+    for (const dev of ['http://localhost:5173/net/room.ts?t=1790000000000', 'file:///jeu/src/client/net/room.ts']) expect(buildOf(dev)).toBe('');
+  });
 });
 
 describe('paquets d’entrées', () => {
@@ -134,6 +144,7 @@ describe('messages', () => {
     expect(m).toEqual({ t: 'look', look: { ...defaultLook(1), name: 'bZoé/b' }, face: false });
     expect(parsePeerMsg('{"t":"go","match":1,"in":1e9}', 0)).toBeNull();
     expect(parsePeerMsg('{"t":"up","match":-1}', 0)).toBeNull();
+    expect(parsePeerMsg('{"t":"ended","match":4,"why":"x"}', 0)).toEqual({ t: 'ended', match: 4 });
     expect(parsePeerMsg('{"t":"level","id":"../../etc"}', 0)).toBeNull();
   });
 });

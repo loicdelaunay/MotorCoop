@@ -21,6 +21,7 @@ import type {
   Vec,
   WorldId,
 } from '../types';
+import { dcos, TAU } from '../detmath';
 
 /**
  * Crayon de piste : on avance de gauche à droite et le profil supérieur se dessine tout seul.
@@ -96,7 +97,7 @@ export class Pen {
       const n = Math.max(6, Math.ceil(w / 0.35));
       for (let k = 1; k <= n; k++) {
         const t = k / n;
-        this.pts.push([x0 + w * t, y0 + (h * (1 - Math.cos(2 * Math.PI * t))) / 2]);
+        this.pts.push([x0 + w * t, y0 + (h * (1 - dcos(TAU * t))) / 2]);
       }
     }
     return this;

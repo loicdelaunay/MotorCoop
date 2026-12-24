@@ -257,6 +257,23 @@ build() { # nom affiché, commande…
   fi
 }
 
+# Une page ouverte avant la mise à jour demande encore les fichiers de sa version, au nom marqué d'une
+# empreinte. Sans eux, le jeu ne se lance plus chez ce joueur et accuse son navigateur ou sa connexion.
+keep_old_assets() {
+  local new=$WORK/release old f name
+  for old in "$PREFIX"/releases/*; do
+    for f in "$old"/dist/client/assets/*-????????.*; do
+      name=${f##*/}
+      [ -f "$f" ] && [ ! -e "$new/dist/client/assets/$name" ] || continue
+      # ce que cette version tenait déjà d'une autre s'arrête là : la pile ne grossit pas sans fin
+      ! grep -qxFs -- "$name" "$old/OLD_ASSETS" || continue
+      mkdir -p -- "$new/dist/client/assets"
+      cp -p -- "$f" "$new/dist/client/assets/$name"
+      printf '%s\n' "$name" >>"$new/OLD_ASSETS"
+    done
+  done
+}
+
 build_release() {
   check_resources
   say "Construction (1 à 10 minutes selon le serveur) :"
@@ -282,6 +299,7 @@ build_release() {
   # chaque version garde son Node : revenir en arrière remet les deux
   ln -s -- "../../node/$NODE_VERSION" "$WORK/release/node"
   printf '%s %s\n' "$COMMIT" "$NODE_VERSION" >"$WORK/release/REVISION"
+  keep_old_assets
   chmod -R u=rwX,go=rX -- "$WORK/release"
   RELEASE=$(date -u +%Y%m%d-%H%M%S)-${COMMIT:0:7}
   mv -- "$WORK/release" "$PREFIX/releases/$RELEASE"

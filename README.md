@@ -73,7 +73,7 @@ public/         polices, images, musiques, modèles de reconnaissance
 Trois idées suffisent pour s'y retrouver :
 
 - **La simulation est déterministe.** Mêmes entrées, même partie au bit près, sur toutes les machines. Le réseau n'échange donc que les entrées des joueurs, et chaque navigateur calcule tout.
-- **Le serveur ne croit pas les temps annoncés.** Il reçoit les entrées, rejoue la partie et chronomètre lui-même.
+- **Le serveur ne croit pas les temps annoncés.** Il reçoit les entrées, rejoue la partie et chronomètre lui-même. Une course de plus de dix minutes, ou une partie à deux de plus de trente, n'entre pas au classement.
 - **Un chrono vaut pour une version exacte du niveau.** Retoucher une piste change son empreinte et ouvre un classement neuf.
 
 ## Ajouter ou retoucher un niveau
