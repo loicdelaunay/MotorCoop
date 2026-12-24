@@ -1,6 +1,5 @@
-# systemd. Installation : voir deploy/install.md.
-#   sudo cp deploy/motorcoop.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now motorcoop
+# Service systemd. deploy/setup.sh l'installe en adaptant l'utilisateur, les chemins, le port et le
+# domaine. À la main : voir deploy/install.md.
 [Unit]
 Description=MotorCoop, jeu de moto en coop
 After=network.target
@@ -10,8 +9,8 @@ Type=simple
 User=motorcoop
 Group=motorcoop
 WorkingDirectory=/opt/motorcoop
-# Chemin donné par « command -v node ». Un Node installé par nvm dans /home est invisible ici
-# (ProtectHome) : installer Node pour tout le système.
+# setup.sh met ici le Node réservé au jeu. À la main : le chemin donné par « command -v node ». Un Node
+# installé par nvm dans /home est invisible ici (ProtectHome).
 ExecStart=/usr/bin/node dist/server/index.js
 
 Environment=NODE_ENV=production
@@ -19,6 +18,8 @@ Environment=PORT=8787
 Environment=HOST=127.0.0.1
 Environment=BASE_PATH=/moto-coop
 Environment=ALLOWED_ORIGINS=https://loicdelaunay.com
+# un seul proxy devant le jeu, sur la même machine ; 2 derrière Cloudflare
+Environment=TRUST_PROXY=loopback
 # créé par systemd, au nom de l'utilisateur motorcoop
 Environment=DATA_DIR=/var/lib/motorcoop
 StateDirectory=motorcoop

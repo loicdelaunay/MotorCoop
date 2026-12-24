@@ -29,13 +29,15 @@ Pour jouer avec un téléphone du même réseau : `npm run dev -- --host`, puis 
 
 ## Mettre en ligne
 
-Le jeu tourne avec un seul processus Node derrière nginx, sans Docker.
+Sur le serveur, en root, pour installer comme pour mettre à jour :
 
 ```sh
-sh deploy/pack.sh        # construit et produit dist/motorcoop.tar.gz
+curl -fsSL https://raw.githubusercontent.com/loicdelaunay/MotorCoop/claude/dreamy-ride-df2ua7/deploy/setup.sh | bash
 ```
 
-L'archive se décompresse sur le serveur et se lance telle quelle, sans `npm install`. [deploy/install.md](deploy/install.md) détaille la suite pas à pas : systemd ou pm2, nginx, mise à jour, réglages, pannes courantes.
+Un seul processus Node tourne derrière le nginx déjà en place, sans Docker. Le script construit le jeu, ajoute une ligne à la configuration du site, vérifie que tout répond, et revient en arrière si la nouvelle version ne démarre pas.
+
+[deploy/install.md](deploy/install.md) dit ce qu'il écrit et où, donne les réglages, les pannes courantes, la désinstallation, et la voie manuelle avec `deploy/pack.sh` et pm2.
 
 ## Commandes de jeu
 
@@ -62,7 +64,7 @@ src/client/     écrans (Preact), rendu (PixiJS), son, entrées, réseau, visage
 src/server/     fichiers statiques, salons WebSocket, classement vérifié
 tools/          bot, aperçus de niveaux, génération des images et musiques, scripts de build
 tests/          tests vitest ; tests/proofs contient les parties du bot
-deploy/         nginx, systemd, pm2, archive, guide d'installation
+deploy/         installation en une commande, nginx, systemd, pm2, archive, guide
 public/         polices, images, musiques, modèles de reconnaissance
 ```
 

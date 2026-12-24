@@ -2,9 +2,90 @@
 
 Résultat : le jeu répond sur https://loicdelaunay.com/moto-coop, derrière le nginx et le certificat déjà en place. Rien d'autre ne change sur le site.
 
-Il faut : Linux, Node 20 ou plus récent (`node -v`), nginx avec HTTPS. HTTPS est obligatoire pour la webcam.
+## En une commande
 
-## 1. Fabriquer l'archive (sur ta machine)
+Dans un terminal du serveur, en root (`sudo -i` si besoin) :
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/loicdelaunay/MotorCoop/claude/dreamy-ride-df2ua7/deploy/setup.sh | bash
+```
+
+Il faut Linux avec systemd (x86_64 ou arm64), 1,5 Go de disque, 500 Mo de mémoire libre le temps de la construction, et nginx déjà en HTTPS : les navigateurs ne donnent accès à la webcam qu'en HTTPS.
+
+Le script télécharge le jeu et son propre Node, construit le jeu, le lance, ajoute **une ligne** à la configuration nginx du site, puis vérifie la page, l'API et les WebSockets sur l'adresse publique.
+
+| Ce qu'il écrit | Où |
+|---|---|
+| le jeu, son Node, les deux versions précédentes, une copie du fichier nginx d'origine | `/opt/motorcoop` |
+| les classements | `/var/lib/motorcoop` |
+| le service | `/etc/systemd/system/motorcoop.service` |
+| les règles nginx du jeu | `/etc/nginx/snippets/moto-coop.conf` |
+| une ligne `include` | le bloc `server` du domaine |
+| deux utilisateurs système sans droits, l'un pour le jeu, l'autre pour la construction | `motorcoop`, `motorcoop-build` |
+
+Il n'installe aucun paquet, ne touche ni au pare-feu, ni à un Node existant, ni aux autres sites. S'il échoue en route, il remet le service et nginx comme avant et dit quoi faire.
+
+Quand il ne reconnaît pas la configuration web, il ne la modifie pas : il lance le jeu et affiche la ligne à coller et l'endroit. C'est le cas si aucun bloc nginx ne porte le nom du domaine, si plusieurs conviennent, ou si le site est géré par Docker, Caddy, Plesk, ISPConfig, CloudPanel ou un panneau du même genre. Une fois la ligne collée, relance la commande pour vérifier.
+
+### Mettre à jour
+
+La même commande. Les classements sont conservés, les salons ouverts sont fermés. Si la nouvelle version ne répond pas, la précédente est remise en service toute seule.
+
+Un niveau dont la piste a changé repart avec un classement vide : l'ancien fichier reste dans `scores/`.
+
+### Désinstaller
+
+```sh
+bash /opt/motorcoop/current/deploy/uninstall.sh           # garde les classements et les réglages
+bash /opt/motorcoop/current/deploy/uninstall.sh --purge   # efface tout
+```
+
+### Autre branche, autre domaine
+
+À placer juste avant `bash`, par exemple `… | MOTORCOOP_DOMAIN=exemple.fr bash`.
+
+| Variable | Rôle |
+|---|---|
+| `MOTORCOOP_REF` | branche, étiquette ou commit à installer |
+| `MOTORCOOP_DOMAIN` | domaine du site, retenu pour les mises à jour |
+
+## Réglages
+
+Une variable par ligne dans `/etc/motorcoop.env`, puis `systemctl restart motorcoop`. Avec pm2 : dans `deploy/ecosystem.config.cjs`. Après un changement de `PORT`, relance la commande d'installation : elle accorde nginx.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `PORT` | `8787`, ou le premier libre au-dessus | port d'écoute |
+| `HOST` | `127.0.0.1` | adresse d'écoute |
+| `BASE_PATH` | `/moto-coop` | préfixe public ; vide pour servir le jeu à la racine d'un domaine (installation à la main seulement) |
+| `DATA_DIR` | `/var/lib/motorcoop` | classements et fantômes (à changer dans une installation à la main seulement) |
+| `TRUST_PROXY` | `loopback` | nombre de proxys à croire pour lire l'adresse du joueur. Par défaut : un seul, s'il est sur la même machine. `2` si un autre proxy est devant nginx (Cloudflare est reconnu par le script), `0` pour aucun |
+| `ALLOWED_ORIGINS` | le domaine du site | origines acceptées en plus du domaine qui sert le jeu, séparées par des virgules |
+| `STUN_URLS` | `stun:stun.l.google.com:19302` | serveurs STUN annoncés aux joueurs, séparés par des virgules ; `none` pour aucun |
+| `MAX_ROOMS` | `200` | nombre de salons ouverts en même temps |
+
+## Sauvegarder
+
+Tout est dans le dossier `DATA_DIR` : des fichiers JSON, copiables pendant que le jeu tourne.
+
+## En cas de problème
+
+Le journal du jeu : `journalctl -u motorcoop -f`.
+
+| Ce que tu vois | Cause et remède |
+|---|---|
+| « 502 Bad Gateway » | Le jeu ne tourne pas ou le port diffère. Regarde le journal, puis relance la commande d'installation. |
+| Page sans style, fichiers en 404 | Les règles du jeu ne sont pas dans le bon bloc `server`, celui du port 443. |
+| Le salon ne s'ouvre pas, le reste marche | La partie WebSocket manque : il faut la `location = /moto-coop/ws` du fichier fourni. Un proxy devant nginx doit aussi laisser passer les WebSockets. |
+| La webcam ne marche pas | La page est ouverte en `http://`. |
+| La caméra est refusée malgré HTTPS | Un `add_header Permissions-Policy` ou `Content-Security-Policy` est ajouté par le site. Garde la ligne `add_header` du fichier fourni : elle évite cet héritage. |
+| La construction s'arrête sur « Killed » | La mémoire a manqué. Ajoute un fichier d'échange, ou construis le jeu sur ta machine (ci-dessous). |
+
+## À la main
+
+Pour un serveur sans systemd, trop petit pour construire le jeu, ou qui utilise déjà pm2. Il faut Node 20 ou plus récent sur le serveur (`node -v`).
+
+### 1. Fabriquer l'archive, sur ta machine
 
 ```sh
 npm ci
@@ -12,67 +93,42 @@ sh deploy/pack.sh
 scp dist/motorcoop.tar.gz loicdelaunay.com:/tmp/
 ```
 
-L'archive contient le jeu construit, le serveur et `ws`, sa seule dépendance. Pas de `npm install` à faire sur le serveur.
+Elle contient le jeu construit, le serveur et `ws`, sa seule dépendance : pas de `npm install` à faire sur le serveur.
 
-## 2. Vérifier que le port est libre (sur le serveur)
+### 2. Lancer le jeu
+
+Vérifie d'abord que le port est libre : `ss -ltn | grep 8787` ne doit rien afficher. Sinon, choisis-en un autre et remplace 8787 partout ci-dessous et dans le fichier nginx.
+
+**Avec pm2 :**
 
 ```sh
-ss -ltn | grep 8787
+mkdir -p ~/apps && tar xzf /tmp/motorcoop.tar.gz -C ~/apps
+cd ~/apps/motorcoop
+pm2 start deploy/ecosystem.config.cjs && pm2 save
 ```
 
-Aucune ligne : c'est bon. Sinon, choisis un autre port et remplace 8787 partout ci-dessous : dans le fichier pm2 ou systemd (`PORT`) et dans le fichier nginx (deux lignes `proxy_pass`).
+Si pm2 ne redémarre pas encore avec la machine, lance `pm2 startup` et suis ce qu'il affiche. Les classements sont dans `~/apps/motorcoop-data`, le journal dans `pm2 logs motorcoop`. Garde une seule instance : les salons vivent en mémoire.
 
-## 3. Lancer le jeu
-
-Choisis **une** des deux méthodes.
-
-### Avec systemd (conseillé : utilisateur dédié, droits réduits)
+**Avec systemd :**
 
 ```sh
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin motorcoop
 sudo tar xzf /tmp/motorcoop.tar.gz --no-same-owner -C /opt
 sudo cp /opt/motorcoop/deploy/motorcoop.service /etc/systemd/system/
 command -v node    # si ce n'est pas /usr/bin/node, corrige la ligne ExecStart
-sudo systemctl daemon-reload
-sudo systemctl enable --now motorcoop
-systemctl status motorcoop
+sudo systemctl daemon-reload && sudo systemctl enable --now motorcoop
 ```
 
-Un Node installé avec nvm se trouve dans `/home`, que le service ne voit pas. Installe Node pour tout le système, ou utilise pm2.
+Contrôle : `curl http://127.0.0.1:8787/moto-coop/api/health` répond `{"ok":true`…
 
-Les classements sont dans `/var/lib/motorcoop`. Le journal : `journalctl -u motorcoop -f`.
-
-### Avec pm2
-
-```sh
-mkdir -p ~/apps && tar xzf /tmp/motorcoop.tar.gz -C ~/apps
-cd ~/apps/motorcoop
-pm2 start deploy/ecosystem.config.cjs
-pm2 save
-```
-
-Si pm2 ne redémarre pas encore avec la machine, lance `pm2 startup` et suis ce qu'il affiche.
-
-Les classements sont dans `~/apps/motorcoop-data`. Le journal : `pm2 logs motorcoop`. Garde une seule instance : les salons vivent en mémoire.
-
-### Contrôle
-
-```sh
-curl http://127.0.0.1:8787/moto-coop/api/health
-```
-
-La réponse commence par `{"ok":true`.
-
-## 4. Brancher nginx
+### 3. Brancher nginx
 
 ```sh
 sudo mkdir -p /etc/nginx/snippets
-sudo cp /opt/motorcoop/deploy/nginx-moto-coop.conf /etc/nginx/snippets/moto-coop.conf
+sudo cp ~/apps/motorcoop/deploy/nginx-moto-coop.conf /etc/nginx/snippets/moto-coop.conf    # /opt/motorcoop avec systemd
 ```
 
-(Avec pm2, le fichier est dans `~/apps/motorcoop/deploy/`.)
-
-Ouvre le fichier du site, souvent dans `/etc/nginx/sites-available/`, et ajoute une ligne dans le bloc `server` qui écoute en 443 :
+Dans le fichier du site, souvent dans `/etc/nginx/sites-available/`, ajoute une ligne au bloc `server` qui écoute en 443 :
 
 ```nginx
 server {
@@ -88,68 +144,8 @@ server {
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-`nginx -t` contrôle tout avant de recharger : en cas d'erreur, le site en place continue de tourner.
+### Mettre à jour, désinstaller
 
-Ouvre https://loicdelaunay.com/moto-coop, crée un salon et rejoins-le depuis un autre appareil.
+Pour mettre à jour, refais l'archive et copie-la, efface l'ancien dossier `dist`, décompresse au même endroit, puis `pm2 restart motorcoop` ou `sudo systemctl restart motorcoop`.
 
-## Mettre à jour
-
-Refais l'archive et copie-la, puis :
-
-```sh
-# systemd
-sudo rm -rf /opt/motorcoop/dist
-sudo tar xzf /tmp/motorcoop.tar.gz --no-same-owner -C /opt
-sudo systemctl restart motorcoop
-
-# pm2
-rm -rf ~/apps/motorcoop/dist
-tar xzf /tmp/motorcoop.tar.gz -C ~/apps
-pm2 restart motorcoop
-```
-
-Le redémarrage ferme les salons ouverts. Les classements sont conservés. Un niveau dont la piste a changé repart avec un classement vide : l'ancien fichier reste dans `scores/`.
-
-## Réglages
-
-Dans `deploy/ecosystem.config.cjs` pour pm2. Pour systemd, une variable par ligne dans `/etc/motorcoop.env`, puis `sudo systemctl restart motorcoop`.
-
-| Variable | Défaut | Rôle |
-|---|---|---|
-| `PORT` | `8787` | port d'écoute |
-| `HOST` | `127.0.0.1` | adresse d'écoute ; `0.0.0.0` ouvre le jeu au réseau sans passer par nginx |
-| `BASE_PATH` | `/moto-coop` | préfixe public ; vide pour servir le jeu à la racine d'un domaine |
-| `DATA_DIR` | `data` dans le dossier du jeu | classements et fantômes |
-| `TRUST_PROXY` | `loopback` | nombre de proxys à croire pour lire l'adresse du joueur. Par défaut : un seul, s'il est sur la même machine. `2` si un autre proxy (Cloudflare…) est devant nginx, `0` pour aucun |
-| `ALLOWED_ORIGINS` | vide | origines acceptées en plus du domaine qui sert le jeu, séparées par des virgules |
-| `STUN_URLS` | `stun:stun.l.google.com:19302` | serveurs STUN annoncés aux joueurs, séparés par des virgules ; `none` pour aucun |
-| `MAX_ROOMS` | `200` | nombre de salons ouverts en même temps |
-
-## Sauvegarder
-
-Tout est dans le dossier `DATA_DIR` : des fichiers JSON, copiables pendant que le jeu tourne.
-
-## En cas de problème
-
-| Ce que tu vois | Cause et remède |
-|---|---|
-| « 502 Bad Gateway » | Le jeu ne tourne pas ou le port diffère. Regarde le journal, compare `PORT` et `proxy_pass`. |
-| Page sans style, fichiers en 404 | Le fichier nginx du jeu n'est pas inclus dans le bon bloc `server`, celui du port 443. |
-| Le salon ne s'ouvre pas, le reste marche | La partie WebSocket manque : il faut la `location = /moto-coop/ws` du fichier fourni. Un proxy devant nginx doit aussi laisser passer les WebSockets. |
-| « le port 8787 est déjà pris » | Une autre application l'utilise : change `PORT`. |
-| La webcam ne marche pas | La page est ouverte en `http://`. Les navigateurs ne donnent accès à la caméra qu'en HTTPS. |
-| La caméra est refusée malgré HTTPS | Un `add_header Permissions-Policy` ou `Content-Security-Policy` est ajouté par le site. Garde la ligne `add_header` du fichier fourni : elle évite cet héritage. |
-
-## Désinstaller
-
-Retire la ligne `include` et recharge nginx, puis :
-
-```sh
-# systemd
-sudo systemctl disable --now motorcoop
-sudo rm -r /etc/systemd/system/motorcoop.service /opt/motorcoop /etc/nginx/snippets/moto-coop.conf
-sudo rm -r /var/lib/motorcoop    # efface aussi les classements
-
-# pm2
-pm2 delete motorcoop && pm2 save
-```
+Pour désinstaller, retire la ligne `include` et recharge nginx, puis `pm2 delete motorcoop && pm2 save` ou `sudo systemctl disable --now motorcoop`, et efface le dossier du jeu.
