@@ -1,27 +1,14 @@
 import { mk, type InputBits } from '../src/shared/input';
 import { foundry } from '../src/shared/levels/foundry';
-import type { BalanceDef, LevelDef, WorldView } from '../src/shared/types';
-import type { Goal } from './lib/solver';
+import type { BalanceDef, WorldView } from '../src/shared/types';
+import { HOLD, type Goal } from './lib/solver';
 
 /**
- * Plans de coopération de la fonderie, découpés par section : foundrySections[niveau][k] mène au checkpoint k.
- * Une tranche isolée (tools/dev/foundry-run.ts) n'a ni les mêmes objets ni les mêmes numéros de checkpoint :
- * tout passe donc par les identifiants, relus dans le niveau courant.
+ * Plans de coopération de la fonderie, découpés par section : la k-ième mène au checkpoint k, la dernière à l'arrivée.
+ * Les positions et les mécanismes sont retrouvés par leur identifiant, pour que les plans suivent les retouches du niveau.
  */
 const levels = foundry();
-interface Ctx {
-  level: LevelDef;
-  cp: number;
-}
-const ctx: Record<string, Ctx> = Object.fromEntries(levels.map((level) => [level.id, { level, cp: 0 }]));
-export const setSlice = (id: string, level: LevelDef, cp: number): void => {
-  ctx[id] = { level, cp };
-};
 
-/** Objectif enrichi pour le pilote moyen : `park` = où s'arrêter. */
-export type FoundryGoal = Goal & { park?: number; /** allure maximale conseillée */ slow?: number; /** entrée constante à essayer d'abord */ idle?: InputBits };
-
-const HOLD = mk(0, 0, 0.4);
 const X = (v: WorldView, p: number) => v.bikes[p].chassis.x;
 /** les deux roues au sol, moto à peu près dans la pente : elle ne basculera plus */
 const posed = (v: WorldView, p: number) => v.bikes[p].rearGround !== null && v.bikes[p].frontGround !== null && Math.abs(v.bikes[p].chassis.a) < 0.6;
@@ -36,27 +23,27 @@ function planner(id: string) {
   return {
     x: mechX,
     cpX: (k: number) => full.checkpoints[k].x,
-    prop: (v: WorldView, p: string) => v.props[ctx[id].level.props.findIndex((q) => q.id === p)],
-    mech: (v: WorldView, m: string) => v.mechs[ctx[id].level.mechs.findIndex((q) => q.id === m)],
+    prop: (v: WorldView, p: string) => v.props[full.props.findIndex((q) => q.id === p)],
+    mech: (v: WorldView, m: string) => v.mechs[full.mechs.findIndex((q) => q.id === m)],
     /** se garer autour de x (un nombre, ou l'identifiant d'une plaque) */
-    park(player: number, at: number | string, o: Partial<FoundryGoal> & { minY?: number } = {}): FoundryGoal {
+    park(player: number, at: number | string, o: Partial<Goal> & { minY?: number } = {}): Goal {
       const floor = o.minY ?? -1e9;
       const x = typeof at === 'string' ? mechX(at) : at;
-      return { player, name: `garer ${at}`, park: x, settle: true, score: (v) => { const u = v.bikes[player].speed; return -Math.abs(X(v, player) + (u * Math.abs(u)) / 18 - x) - 0.1 * Math.abs(X(v, player) - x) - 0.1 * Math.min(12, u) - 4 * Math.max(0, floor - v.bikes[player].chassis.y); }, done: (v) => near(X(v, player), x, 0.75) && posed(v, player) && v.bikes[player].chassis.y > floor, other: HOLD, maxTicks: 60 * 25, ...o };
+      return { player, name: `garer ${typeof at === 'number' ? at.toFixed(1) : at}`, park: x, settle: true, score: (v) => { const u = v.bikes[player].speed; return -Math.abs(X(v, player) + (u * Math.abs(u)) / 18 - x) - 0.1 * Math.abs(X(v, player) - x) - 0.1 * Math.min(12, u) - 4 * Math.max(0, floor - v.bikes[player].chassis.y); }, done: (v) => near(X(v, player), x, 0.75) && posed(v, player) && v.bikes[player].chassis.y > floor, other: HOLD, maxTicks: 60 * 25, ...o };
     },
     /** dépasser x */
-    go(player: number, x: number, o: Partial<FoundryGoal> = {}): FoundryGoal {
+    go(player: number, x: number, o: Partial<Goal> = {}): Goal {
       return { player, name: `passer x=${x.toFixed(0)}`, done: (v) => X(v, player) > x && v.bikes[player].airTicks < 6, other: HOLD, maxTicks: 60 * 25, ...o };
     },
     /** rester en place (garé en x) jusqu'à ce qu'une condition soit vraie */
-    wait(player: number, name: string, done: (v: WorldView) => boolean, o: Partial<FoundryGoal> = {}): FoundryGoal {
+    wait(player: number, name: string, done: (v: WorldView) => boolean, o: Partial<Goal> = {}): Goal {
       return { player, name, done, score: (v) => -Math.abs(v.bikes[player].speed), other: HOLD, maxTicks: 60 * 12, idle: HOLD, ...o };
     },
     /** atteindre le checkpoint d'équipe k */
-    team(player: number, k: number, o: Partial<FoundryGoal> & { short?: boolean } = {}): FoundryGoal {
-      return { player, name: `checkpoint ${k}`, park: full.checkpoints[k].x - (o.short ? 0.4 : 0.2), done: (v) => v.teamCheckpoint >= k - ctx[id].cp && posed(v, player) && v.bikes[player].speed < 5, other: HOLD, maxTicks: 60 * 25, ...o };
+    team(player: number, k: number, o: Partial<Goal> & { short?: boolean } = {}): Goal {
+      return { player, name: `checkpoint ${k}`, park: full.checkpoints[k].x - (o.short ? 0.4 : 0.2), done: (v) => v.teamCheckpoint >= k && posed(v, player) && v.bikes[player].speed < 5, other: HOLD, maxTicks: 60 * 25, ...o };
     },
-    finish(player: number, o: Partial<FoundryGoal> = {}): FoundryGoal {
+    finish(player: number, o: Partial<Goal> = {}): Goal {
       return { player, name: 'arrivée', done: (v) => v.bikes[player].status === 'finished', other: HOLD, maxTicks: 60 * 40, ...o };
     },
   };
@@ -73,7 +60,7 @@ const SCALE_A = scale.a[0];
 const SCALE_B = scale.b[0];
 /** niveau du plancher haut */
 const SCALE_Y = scale.b[1] + scale.travel;
-const F3: FoundryGoal[][] = [
+const F3: Goal[][] = [
   // 1. brûleurs : 0 devant, 1 derrière
   [
     f3.park(0, 11),
@@ -133,7 +120,7 @@ const F3: FoundryGoal[][] = [
 
 // ───────────────────────── foundry-4 ─────────────────────────
 const f4 = planner('foundry-4');
-const F4: FoundryGoal[][] = [
+const F4: Goal[][] = [
   // 1. bascule : 1 fait contrepoids, 0 monte puis sort le vérin
   [
     f4.park(0, f4.x('herse') - 2.6, { slow: 9 }),
@@ -172,6 +159,6 @@ const F4: FoundryGoal[][] = [
   ],
 ];
 
-export const foundrySections: Record<string, FoundryGoal[][]> = { 'foundry-3': F3, 'foundry-4': F4 };
+export const foundrySections: Record<string, Goal[][]> = { 'foundry-3': F3, 'foundry-4': F4 };
 
 export const foundryPlans: Record<string, Goal[]> = Object.fromEntries(Object.entries(foundrySections).map(([id, s]) => [id, s.flat()]));

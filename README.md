@@ -25,6 +25,8 @@ Pour jouer avec un téléphone du même réseau : `npm run dev -- --host`, puis 
 | `npm test` | tests : physique, réseau, serveur, niveaux |
 | `npm run typecheck` | vérifie les types |
 | `npm run solve docks-1` | le bot prouve qu'un niveau est faisable et enregistre la preuve |
+| `npm run solve -- --check` | rejoue toutes les preuves et dit lesquelles ne tiennent plus |
+| `npm run difficulty docks-1` | un joueur moyen simulé joue le niveau dix fois : chutes et temps par section |
 | `npm run preview:levels docks-1` | dessine un niveau dans `tools/out/levels/` |
 
 ## Mettre en ligne
@@ -62,7 +64,7 @@ Un seul processus Node tourne derrière le nginx déjà en place, sans Docker. L
 src/shared/     simulation, niveaux, contrats : le même code dans le navigateur et sur le serveur
 src/client/     écrans (Preact), rendu (PixiJS), son, entrées, réseau, visage
 src/server/     fichiers statiques, salons WebSocket, classement vérifié
-tools/          bot, aperçus de niveaux, génération des images et musiques, scripts de build
+tools/          bot, mesure de difficulté, aperçus de niveaux, génération des images et musiques, scripts de build
 tests/          tests vitest ; tests/proofs contient les parties du bot
 deploy/         installation en une commande, nginx, systemd, pm2, archive, guide
 public/         polices, images, musiques, modèles de reconnaissance
@@ -82,9 +84,20 @@ Trois idées suffisent pour s'y retrouver :
 2. Ajoute-le à la liste exportée en bas du fichier. L'ordre de la liste est l'ordre de la campagne.
 3. Regarde-le : `npm run preview:levels docks-1`.
 4. Prouve qu'il est faisable : `npm run solve docks-1`. Un niveau à deux a besoin d'un plan dans `tools/plans-docks.ts` (ou `-foundry`, `-skyline`) : qui fait quoi, dans quel ordre.
-5. Lance `npm test`.
+5. Mesure sa difficulté : `npm run difficulty docks-1`. Une section où le joueur moyen tombe bien plus souvent qu'ailleurs mérite d'être adoucie.
+6. Lance `npm test`.
 
-Une modification de la physique (`src/shared/sim`, `bikes.ts`) demande d'augmenter `SIM_VERSION` dans `src/shared/api.ts` et de relancer `npm run solve` sur tous les niveaux.
+La preuve est une partie enregistrée dans `tests/proofs/`, que les tests rejouent. La recherche prend en général une à deux minutes par moto, parfois dix sur une course difficile. À deux, elle retient chaque étape du plan réussie : si elle échoue ou si tu l'arrêtes, corrige le niveau ou le plan et relance la même commande, elle reprend à la dernière étape qui tient encore.
+
+| Option | Effet |
+|---|---|
+| `npm run solve docks-1 -- --bike puce` | une seule moto ; les preuves des autres restent si elles tiennent toujours |
+| `npm run solve docks-1 -- --beam 40` | cherche plus large (14 par défaut), donc plus lentement |
+| `npm run solve docks-1 -- --resign` | après une retouche sans effet sur la course (texte, décor solide hors du passage) : met l'empreinte à jour si la preuve se rejoue au tick près |
+
+Le `--` est nécessaire : sans lui, npm garde les options pour lui.
+
+Une modification de la physique (`src/shared/sim`, `bikes.ts`) demande d'augmenter `SIM_VERSION` dans `src/shared/api.ts` et de relancer `npm run solve`, qui refait alors tous les niveaux.
 
 ## Régénérer les images et les musiques
 

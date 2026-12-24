@@ -1,4 +1,4 @@
-import type { Goal } from './lib/solver';
+import { HOLD, type Goal } from './lib/solver';
 import type { LevelDef, MechDef, WorldView } from '../src/shared/types';
 import { mk } from '../src/shared/input';
 import { skyline } from '../src/shared/levels/skyline';
@@ -8,22 +8,14 @@ import { skyline } from '../src/shared/levels/skyline';
  * derrière. Les rôles dépendent de la place, jamais du numéro du joueur : on peut donc les échanger librement.
  */
 
-/** But du plan ; stopAt et idle servent au pilote moyen de tools/dev/human-skyline.ts. */
-export interface Step extends Goal {
-  /** endroit où s'arrêter */
-  stopAt?: number;
-  /** rester sur les freins */
-  idle?: boolean;
-}
-type Section = (a: number, b: number) => Step[];
+type Section = (a: number, b: number) => Goal[];
 
-const HOLD = mk(0, 0, 0.4);
 const GAS = mk(1, 0.6);
 const J = (p: number) => `J${p + 1}`;
 const levels = skyline();
 
 /** Accès aux mécanismes par identifiant, pour que les plans suivent les retouches du niveau. */
-export function find(id: string) {
+function find(id: string) {
   const l: LevelDef = levels.find((x) => x.id === id)!;
   const idx = (m: string) => {
     const k = l.mechs.findIndex((d) => d.id === m);
@@ -43,14 +35,14 @@ export function find(id: string) {
 }
 
 /** En selle, au sol et à peu près à plat : sans cette condition le bot « réussit » une phase en pleine chute. */
-export const steady = (v: WorldView, k: number) => v.bikes[k].status === 'riding' && v.bikes[k].airTicks < 5 && Math.cos(v.bikes[k].chassis.a) > 0.9;
+const steady = (v: WorldView, k: number) => v.bikes[k].status === 'riding' && v.bikes[k].airTicks < 5 && Math.cos(v.bikes[k].chassis.a) > 0.9;
 
 /** Se garer à x (à 1 m près), à l'arrêt ; ok remplace la condition de position ; free = x avant lequel on roule librement. */
-export const park = (player: number, x: number, name: string, { free = -1e9, ok, ...o }: Partial<Step> & { ok?: (v: WorldView) => boolean; free?: number } = {}): Step => ({
+const park = (player: number, x: number, name: string, { free = -1e9, ok, ...o }: Partial<Goal> & { ok?: (v: WorldView) => boolean; free?: number } = {}): Goal => ({
   player,
   name: `${J(player)} ${name}`,
   settle: true,
-  stopAt: x,
+  park: x,
   // on récompense une approche freinable : sinon le faisceau ne garde que des motos lancées
   score: (v) => {
     const b = v.bikes[player];
@@ -64,10 +56,10 @@ export const park = (player: number, x: number, name: string, { free = -1e9, ok,
   done: (v) => steady(v, player) && (ok ? ok(v) : Math.abs(v.bikes[player].chassis.x - x) < 1),
 });
 /** Attendre sur place qu'une condition soit remplie. */
-export const wait = (player: number, x: number, ok: (v: WorldView) => boolean, name: string, o: Partial<Step> = {}): Step => ({
+const wait = (player: number, x: number, ok: (v: WorldView) => boolean, name: string, o: Partial<Goal> = {}): Goal => ({
   player,
   name,
-  idle: true,
+  idle: HOLD,
   done: ok,
   score: (v) => -Math.abs(v.bikes[player].chassis.x - x) - Math.abs(v.bikes[player].speed),
   other: HOLD,
@@ -75,7 +67,7 @@ export const wait = (player: number, x: number, ok: (v: WorldView) => boolean, n
   ...o,
 });
 /** S'arrêter la roue arrière entre les rouleaux de la dynamo d'abscisse x, et y rester. */
-const onRollers = (player: number, x: number, name: string): Step =>
+const onRollers = (player: number, x: number, name: string): Goal =>
   park(player, x + 0.62, name, {
     ok: (v) => Math.abs(v.bikes[player].chassis.x - x - 0.62) < 0.25,
     // arriver à 3-4 m/s sur la cale : trop lent, la roue avant reste entre les rouleaux
@@ -85,7 +77,7 @@ const onRollers = (player: number, x: number, name: string): Step =>
     },
   });
 /** Celui de derrière pousse l'autre, qui pousse le bloc, jusqu'à la chute dans la fosse (sol à l'altitude y, bord à x). */
-const push = (a: number, x: number, y: number): Step => ({
+const push = (a: number, x: number, y: number): Goal => ({
   player: a,
   name: `${J(a)} et ${J(1 - a)} poussent le bloc`,
   // on lâche les gaz dès que le bloc bascule, comme un joueur
@@ -95,17 +87,17 @@ const push = (a: number, x: number, y: number): Step => ({
   done: (v) => v.props[0].y < y - 0.4 && steady(v, a),
 });
 /** Les deux au checkpoint : le premier se range un peu plus loin pour laisser la place. */
-const arrive = (first: number, x: number, y: number): Step[] => [
+const arrive = (first: number, x: number, y: number): Goal[] => [
   // roue libre jusqu'à 8 m du checkpoint : les murs raides demandent tout l'élan
   park(first, x + 3.6, 'au checkpoint', { free: x - 8 }),
   park(1 - first, x + 0.4, 'au checkpoint', { free: x - 8, ok: (v) => v.bikes[1 - first].chassis.x > x - 1.1 && v.bikes[1 - first].chassis.y > y }),
 ];
 /** Même chose quand le bloc est juste devant : les deux s'arrêtent dans la zone du checkpoint, l'un derrière l'autre. */
-const arriveTight = (first: number, x: number, y: number): Step[] => [
+const arriveTight = (first: number, x: number, y: number): Goal[] => [
   park(first, x + 2, 'devant le bloc', { free: x - 9, ok: (v) => v.bikes[first].chassis.x > x + 1.3 && v.bikes[first].chassis.y > y }),
   park(1 - first, x - 0.7, 'juste derrière', { free: x - 9, ok: (v) => v.bikes[1 - first].chassis.x > x - 1.1 && v.bikes[1 - first].chassis.y > y }),
 ];
-const finish = (player: number, name: string): Step => ({ player, name: `${J(player)} ${name}`, done: (v) => v.bikes[player].status === 'finished', other: HOLD, maxTicks: 60 * 40 });
+const finish = (player: number, name: string): Goal => ({ player, name: `${J(player)} ${name}`, done: (v) => v.bikes[player].status === 'finished', other: HOLD, maxTicks: 60 * 40 });
 
 // ───────────────────────── skyline-3 ─────────────────────────
 function shaftSections(): Section[] {
@@ -186,7 +178,7 @@ function summitSections(): Section[] {
       park(b, xOf('p-grue-a'), 'sur sa plaque'),
       wait(a, xOf('grue') + 12, (v) => v.mechs[crane].value > 0.99, `la grue traverse avec ${J(a)}`),
       park(a, xOf('p-grue-b') - 4.2, 'débarque'),
-      wait(b, xOf('p-grue-a') + 3, (v) => v.mechs[crane].value < 0.01, 'la grue revient', { idle: false, stopAt: xOf('p-grue-a') + 3 }),
+      wait(b, xOf('p-grue-a') + 3, (v) => v.mechs[crane].value < 0.01, 'la grue revient', { idle: undefined, park: xOf('p-grue-a') + 3 }),
       park(b, xOf('grue'), 'sur la poutre'),
       park(a, xOf('p-grue-b'), 'sur sa plaque'),
       wait(b, xOf('grue') + 12, (v) => v.mechs[crane].value > 0.99, `la grue traverse avec ${J(b)}`),
@@ -226,10 +218,6 @@ function summitSections(): Section[] {
 
 const shaft = shaftSections();
 const summit = summitSections();
-/** Sections isolées, J1 devant comme après une remise en place : pour le laboratoire et le pilote moyen. */
-export const skylineSections: Record<string, Step[][]> = { 'skyline-3': shaft.map((f) => f(0, 1)), 'skyline-4': summit.map((f) => f(0, 1)) };
-/** Mêmes sections avec J2 devant, pour vérifier que chaque joueur peut tenir chaque rôle. */
-export const skylineSwapped: Record<string, Step[][]> = { 'skyline-3': shaft.map((f) => f(1, 0)), 'skyline-4': summit.map((f) => f(1, 0)) };
 /** Niveaux entiers. Dans le puits, la bascule fait ressortir J2 devant : les rôles s'inversent pour la suite. */
 export const skylinePlans: Record<string, Goal[]> = {
   'skyline-3': shaft.flatMap((f, k) => (k < 2 ? f(0, 1) : f(1, 0))),

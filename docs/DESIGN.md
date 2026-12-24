@@ -64,7 +64,7 @@ src/client/
   net/             salons, WebRTC, relais, rollback
   face/            webcam et IA locale
 src/server/      HTTP statique, salons WebSocket, classement vérifié
-tools/           bot solveur, aperçus, génération des assets
+tools/           bot solveur, mesure de difficulté, aperçus, film, génération des assets, scripts de build
 tests/           vitest
 ```
 
@@ -73,11 +73,16 @@ tests/           vitest
 - **Bit à bit déterministe**, y compris après `load()`. Interdits dans `src/shared/sim` : `Math.sin/cos/tan/atan2/pow/exp`, `Math.random`, `Date`, l'ordre d'itération d'objets non garantis. Utiliser `detmath.ts`.
 - Les niveaux (`levels/`) peuvent utiliser `Math.sin/cos` à la construction **uniquement si le résultat est arrondi** (le crayon arrondit au millimètre ; `box` et `disc` aussi).
 - Les 180 premiers ticks sont le compte à rebours. `raceTicks` compte depuis le GO.
-- `R` / bouton Réapparaître : appui bref = retour au checkpoint (compte une faute) ; en coop, maintien de 1,2 s = remise en place de toute la section.
+- `R` / bouton Réapparaître : appui bref = retour au checkpoint (compte une faute) ; en coop, maintien de 1,2 s = remise en place de toute la section. Dans le sprint d'un final (après le dernier checkpoint), la remise en place est coupée : le retardataire ramènerait celui qui mène.
+- Après le premier arrivé, le second a 25 s pour finir, 60 s dans un final, dont le sprint n'a pas de checkpoint.
+- Se frotter à l'autre moto ne fait pas tomber. Il faut un choc à 7 m/s d'écart ou plus.
 - En coop (`kind !== 'race'` et 2 joueurs), un checkpoint s'allume quand les DEUX sont passés ; l'arrivée exige tous les checkpoints.
 - L'événement `checkpoint` porte `player` quand un joueur passe, et `id: 'team'` sans `player` quand l'équipe valide.
 
-### Repères de conception mesurés avec le bot
+### Repères de conception
+
+Mesurés avec le bot, puis corrigés en construisant et en prouvant les douze niveaux.
+
 | Obstacle | Limite |
 |---|---|
 | Vitesse de pointe | puce 16, mistral 18, mule 20 m/s ; 10 m/s après 6 m, 13 m/s après 14 m |
@@ -85,9 +90,11 @@ tests/           vitest
 | Trou, tremplin 25°, 18 m d'élan, réception 0,4 m plus bas | 6 m toutes motos, 9 m Mistral, 12 m Mule |
 | Rampe | 45° facile avec élan, 65° avec beaucoup d'élan |
 | Rotation en l'air | ~5 rad/s : un salto demande ~1,4 s de vol |
-| Bloc `mass 165, friction 1` | une moto ne le bouge pas, deux le poussent à ~0,7 m/s |
-| Dynamo | la roue arrière entre les rouleaux (x = centre moto − 0,62), une cale de 0,42 m devant la roue avant |
+| Bloc à pousser à deux | `mass` 85 à 100 avec `friction: 1`, ou 180 avec `friction: 0.3`. 165 avec `friction: 1`, la première valeur retenue, s'est révélé trop lourd. Viser 1,05 m de haut ; les deux blocs du chantier font 1,20 m, et le bot les passe |
+| Dynamo | la roue arrière entre les rouleaux (x = centre moto − 0,62), une cale de 0,42 m devant la roue avant. On n'en sort pas en marche arrière : la cale doit s'effacer, ou un plancher relever la roue |
 | Moto | 2 m de long, 1,9 m de haut pilote compris ; garder 2,6 m de hauteur libre |
+| Après l'arrivée | 10 à 16 m de sol, pour que le premier arrivé ne tombe pas dans le vide |
+| Sprint d'un final | aucun checkpoint : un checkpoint d'équipe obligerait à attendre l'autre |
 
 ## 4. Contrats entre modules client
 
