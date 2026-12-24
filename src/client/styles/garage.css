@@ -1,0 +1,414 @@
+/* ───────── garage ───────── */
+.workshop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.garage-art {
+  position: absolute;
+}
+/* le côté des options s'assombrit pour laisser lire, la lampe reste sur la moto */
+.garage-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(14 23 29 / 0.78) 20%, rgb(14 23 29 / 0) 62%);
+}
+.garage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+  gap: 1.5rem;
+  min-height: 0;
+}
+.who {
+  display: flex;
+  gap: 0.4rem;
+}
+.who button {
+  min-height: var(--tap);
+  padding: 0.3rem 1rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.shop {
+  display: grid;
+  grid-template-columns: clamp(7.4rem, 11vw, 10.5rem) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.6rem 0.9rem;
+  min-height: 0;
+  max-height: 44rem;
+  align-self: stretch;
+}
+.shop > .seg {
+  grid-column: 1 / -1;
+}
+.shop > .seg button {
+  min-width: 7rem;
+  font-size: 1.1rem;
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.rail button {
+  flex: 0 1 3.3rem;
+  min-height: var(--tap);
+  padding: 0 0.8rem;
+  font-weight: 650;
+  font-size: 1.08rem;
+  color: var(--mist);
+  text-shadow: 0 1px 3px rgb(8 14 18 / 0.9);
+}
+.rail button[aria-selected='true'] {
+  color: var(--ink);
+  background: var(--mist);
+  text-shadow: none;
+  /* languette qui rejoint le panneau */
+  margin-right: -0.9rem;
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  min-height: min(20rem, 100%);
+  max-height: 100%;
+  padding: 0.9rem 0.5rem 0.6rem 1rem;
+}
+.options-scroll {
+  flex: 1;
+  padding: 0.2rem 0.5rem 0.2rem 0.2rem;
+}
+.options-scroll > * + * {
+  margin-top: 0.9rem;
+}
+.need {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 0;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.need.on {
+  padding: 0.6rem 0.2rem 0.3rem;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr));
+  gap: 0.6rem;
+}
+.tile {
+  --plate: var(--plate-night);
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 0.2rem;
+  min-height: 7rem;
+  padding: 0.6rem 0.4rem 0.5rem;
+  text-align: center;
+  font-weight: 650;
+  line-height: 1.1;
+}
+.tile[aria-checked='true'] {
+  --plate: var(--plate-mist);
+  color: var(--ink);
+}
+.tile.tried::before {
+  outline: 3px dashed var(--mist);
+  outline-offset: -5px;
+}
+.tile-art {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+.tile-art > svg,
+.tile-art > img {
+  width: 100%;
+  height: 4.4rem;
+  object-fit: contain;
+}
+.tile.locked .tile-art {
+  opacity: 0.42;
+}
+.tile > .ico {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.tile.locked .tile-name {
+  color: var(--mist-2);
+}
+.none {
+  width: 2.6rem;
+  height: 2.6rem;
+  border: 3px dashed currentColor;
+  border-radius: 50%;
+  opacity: 0.5;
+}
+.models {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.models .bike {
+  width: min(94%, 15vh);
+}
+.models .bike::before {
+  display: none;
+}
+
+.stats {
+  display: grid;
+  gap: 0.45rem;
+}
+.stats div {
+  display: grid;
+  grid-template-columns: 6.4rem auto;
+  align-items: center;
+  justify-content: start;
+  gap: 0.8rem;
+}
+.stats dt {
+  font-weight: 600;
+}
+.stats dd {
+  display: flex;
+  gap: 0.28rem;
+}
+.stats i {
+  width: 1.9rem;
+  height: 0.85rem;
+  background: var(--ink);
+}
+.stats i.on {
+  background: var(--mist);
+}
+
+.paints {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.paint {
+  position: relative;
+  aspect-ratio: 1.15;
+  min-height: var(--tap);
+  padding: 0.35rem;
+}
+.paint span {
+  display: block;
+  height: 100%;
+  mask: var(--plate-mist) center / 100% 100%;
+}
+.paint[aria-checked='true'] {
+  box-shadow: inset 0 0 0 4px var(--mist);
+}
+.paint[aria-checked='true']:focus-visible {
+  box-shadow:
+    inset 0 0 0 4px var(--mist),
+    0 0 0 3px var(--ink);
+}
+.paint-name {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.number {
+  display: grid;
+  grid-template-columns: auto 5rem auto;
+  justify-content: start;
+  gap: 0.5rem;
+}
+.number .field {
+  text-align: center;
+  font-size: 1.8rem;
+  font-weight: 900;
+  padding: 0;
+}
+.number .btn {
+  font-size: 1.8rem;
+}
+.number p {
+  grid-column: 1 / -1;
+}
+.face-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.name-edit {
+  display: grid;
+  gap: 0.6rem;
+}
+.name-edit .field {
+  font-size: 1.4rem;
+}
+
+.turntable {
+  position: relative;
+  min-height: 0;
+}
+/* l'aperçu monte jusqu'en haut de l'écran : sa lampe pend du plafond, pas du bandeau */
+.preview {
+  position: absolute;
+  inset: calc(-3rem - var(--pad-y) - clamp(0.5rem, 2vh, 1.4rem)) 0 0;
+  pointer-events: none;
+}
+.preview-gl {
+  position: absolute;
+  inset: 0;
+}
+.preview > .bike-art {
+  position: absolute;
+  left: 50%;
+  bottom: 9%;
+  width: min(74%, 92vh * 0.72);
+  height: auto;
+  translate: -50% 0;
+}
+.plate-name {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: clamp(1.5rem, 4.6vh, 2.8rem);
+  text-shadow: 0 2px 10px rgb(8 14 18 / 0.8);
+}
+.dice {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.rev {
+  pointer-events: auto;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+.booth {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--night);
+}
+
+@media (max-height: 560px) {
+  .garage {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 0.8rem;
+  }
+  .shop {
+    position: static;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  /* moto / pilote remonte dans le bandeau pour laisser toute la hauteur aux options */
+  .shop > .seg {
+    position: absolute;
+    left: 9.8rem;
+    top: calc(-3rem - clamp(0.5rem, 2vh, 1.4rem));
+    height: 3rem;
+    align-items: center;
+  }
+  .shop > .seg button {
+    min-width: 4.6rem;
+    font-size: 1rem;
+  }
+  .rail button {
+    font-size: 1rem;
+    flex-basis: var(--tap);
+  }
+  .options {
+    align-self: stretch;
+    padding: 0.6rem 0.4rem 0.4rem 0.8rem;
+  }
+  .options-scroll > * + * {
+    margin-top: 0.6rem;
+  }
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+  .models {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .tile {
+    min-height: 5.4rem;
+    padding: 0.4rem 0.3rem;
+    font-size: 0.94rem;
+  }
+  .tile-art > svg,
+  .tile-art > img {
+    height: 3.1rem;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem 0.8rem;
+  }
+  .stats div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+  .stats i {
+    width: auto;
+    flex: 1;
+    height: 0.6rem;
+  }
+  .paint {
+    aspect-ratio: 1.3;
+  }
+}
+
+@media (max-height: 560px) and (max-width: 760px) {
+  .dice span {
+    display: none;
+  }
+}
+
+@media (orientation: portrait) {
+  .garage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(9rem, 30vh) minmax(0, 1fr);
+    gap: 0.8rem;
+  }
+  .who button {
+    padding-inline: 0.6rem;
+  }
+  .turntable {
+    order: -1;
+  }
+  .shop {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    max-height: none;
+  }
+  .rail {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .rail button {
+    text-align: center;
+    padding: 0 0.2rem;
+  }
+  .rail button[aria-selected='true'] {
+    margin-right: 0;
+  }
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .plate-name {
+    left: 0;
+    right: auto;
+  }
+  .preview {
+    inset: 0;
+  }
+  .preview > .bike-art {
+    bottom: 0;
+    width: auto;
+    height: 100%;
+  }
+  .garage-shade {
+    background: linear-gradient(0deg, var(--night) 60%, rgb(22 35 43 / 0) 72%);
+  }
+}

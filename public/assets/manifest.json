@@ -1,0 +1,356 @@
+{
+ "images": {
+  "bg/docks-sky": {
+   "w": 1344,
+   "h": 756
+  },
+  "bg/docks-far": {
+   "w": 2048,
+   "h": 289,
+   "strip": true
+  },
+  "bg/docks-mid": {
+   "w": 2048,
+   "h": 296,
+   "strip": true
+  },
+  "bg/docks-near": {
+   "w": 2048,
+   "h": 291,
+   "strip": true
+  },
+  "bg/foundry-sky": {
+   "w": 1344,
+   "h": 756
+  },
+  "bg/foundry-far": {
+   "w": 2048,
+   "h": 403,
+   "strip": true
+  },
+  "bg/foundry-mid": {
+   "w": 2048,
+   "h": 512,
+   "strip": true
+  },
+  "bg/foundry-near": {
+   "w": 2048,
+   "h": 265,
+   "strip": true
+  },
+  "bg/skyline-sky": {
+   "w": 1344,
+   "h": 756
+  },
+  "bg/skyline-far": {
+   "w": 2048,
+   "h": 298,
+   "strip": true
+  },
+  "bg/skyline-mid": {
+   "w": 2048,
+   "h": 389,
+   "strip": true
+  },
+  "bg/skyline-near": {
+   "w": 2048,
+   "h": 247,
+   "strip": true
+  },
+  "tex/concrete": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/asphalt": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/brick": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/dirt": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/slag": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/steel": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/grate": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/container": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/wood": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/scaffold": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/wet": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/tire": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/hazard": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "tex/beam": {
+   "w": 512,
+   "h": 512,
+   "tile": true
+  },
+  "obj/crate": {
+   "w": 512,
+   "h": 510
+  },
+  "obj/block": {
+   "w": 511,
+   "h": 512
+  },
+  "obj/barrel": {
+   "w": 510,
+   "h": 512
+  },
+  "obj/spool": {
+   "w": 512,
+   "h": 512
+  },
+  "obj/tyre": {
+   "w": 512,
+   "h": 511
+  },
+  "obj/ball": {
+   "w": 396,
+   "h": 512
+  },
+  "obj/cart": {
+   "w": 512,
+   "h": 381
+  },
+  "obj/hook": {
+   "w": 315,
+   "h": 512
+  },
+  "obj/roller": {
+   "w": 511,
+   "h": 512
+  },
+  "obj/cone": {
+   "w": 338,
+   "h": 512
+  },
+  "obj/drum": {
+   "w": 321,
+   "h": 512
+  },
+  "obj/barrier": {
+   "w": 512,
+   "h": 216
+  },
+  "obj/forklift": {
+   "w": 512,
+   "h": 333
+  },
+  "obj/floodlight": {
+   "w": 308,
+   "h": 700
+  },
+  "obj/lamp": {
+   "w": 167,
+   "h": 640
+  },
+  "obj/ladle": {
+   "w": 332,
+   "h": 512
+  },
+  "obj/furnace": {
+   "w": 398,
+   "h": 512
+  },
+  "obj/scaffolding": {
+   "w": 326,
+   "h": 800
+  },
+  "obj/girders": {
+   "w": 512,
+   "h": 264
+  },
+  "obj/tyres": {
+   "w": 512,
+   "h": 352
+  },
+  "obj/crane": {
+   "w": 987,
+   "h": 696
+  },
+  "obj/gantry": {
+   "w": 1100,
+   "h": 706
+  },
+  "obj/signboard": {
+   "w": 469,
+   "h": 512
+  },
+  "obj/arrow": {
+   "w": 446,
+   "h": 512
+  },
+  "obj/generator": {
+   "w": 512,
+   "h": 370
+  },
+  "obj/tarp": {
+   "w": 512,
+   "h": 303
+  },
+  "bike/puce-body": {
+   "w": 687,
+   "h": 442,
+   "paint": true
+  },
+  "bike/mistral-body": {
+   "w": 768,
+   "h": 416,
+   "paint": true
+  },
+  "bike/mule-body": {
+   "w": 768,
+   "h": 435,
+   "paint": true
+  },
+  "bike/wheel-spokes": {
+   "w": 768,
+   "h": 767
+  },
+  "bike/wheel-mags": {
+   "w": 768,
+   "h": 768
+  },
+  "bike/wheel-disc": {
+   "w": 768,
+   "h": 766
+  },
+  "bike/wheel-rusty": {
+   "w": 767,
+   "h": 768
+  },
+  "bike/wheel-neon": {
+   "w": 768,
+   "h": 768
+  },
+  "pilot/parts": {
+   "w": 491,
+   "h": 512,
+   "paint": true
+  },
+  "pilot/helmet-open": {
+   "w": 485,
+   "h": 512,
+   "paint": true
+  },
+  "pilot/helmet-cross": {
+   "w": 512,
+   "h": 510,
+   "paint": true
+  },
+  "pilot/helmet-hardhat": {
+   "w": 476,
+   "h": 512,
+   "paint": true
+  },
+  "pilot/helmet-welder": {
+   "w": 424,
+   "h": 512
+  },
+  "pilot/helmet-diver": {
+   "w": 383,
+   "h": 512
+  },
+  "ui/title": {
+   "w": 1344,
+   "h": 756
+  },
+  "ui/garage": {
+   "w": 1344,
+   "h": 756
+  },
+  "ui/world-docks": {
+   "w": 1344,
+   "h": 756
+  },
+  "ui/world-foundry": {
+   "w": 1344,
+   "h": 756
+  },
+  "ui/world-skyline": {
+   "w": 1344,
+   "h": 756
+  },
+  "ui/medals": {
+   "w": 1250,
+   "h": 403
+  }
+ },
+ "music": {
+  "coop": {
+   "duration": 119.01,
+   "loop": true
+  },
+  "defeat": {
+   "duration": 6.53,
+   "loop": false
+  },
+  "docks": {
+   "duration": 146.68,
+   "loop": true
+  },
+  "foundry": {
+   "duration": 147.88,
+   "loop": true
+  },
+  "garage": {
+   "duration": 114.89,
+   "loop": true
+  },
+  "menu": {
+   "duration": 118.6,
+   "loop": true
+  },
+  "skyline": {
+   "duration": 145.32,
+   "loop": true
+  },
+  "victory": {
+   "duration": 7.13,
+   "loop": false
+  }
+ }
+}

@@ -1,0 +1,399 @@
+/* ───────── carte de campagne ───────── */
+.map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(18.5rem, 27vw, 27rem);
+  gap: clamp(0.8rem, 1.6vw, 1.8rem);
+  min-height: 0;
+}
+.bar,
+.map,
+.board-page {
+  position: relative;
+}
+.bar-note {
+  font-weight: 600;
+  text-align: right;
+}
+.duel {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 2.1rem;
+  font-weight: 900;
+}
+.duel span[aria-hidden] {
+  min-width: 2.6rem;
+  padding: 0.25rem 0.5rem;
+  text-align: center;
+  color: var(--ink);
+}
+.duel-1 {
+  background: var(--p1);
+}
+.duel-2 {
+  background: var(--p2);
+}
+
+.worlds-scroll {
+  scrollbar-gutter: auto;
+}
+.worlds {
+  display: grid;
+  height: 100%;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: clamp(0.4rem, 1.4vh, 1rem);
+  min-height: 0;
+}
+.world {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(2.1rem, 3.6vw, 3.6rem) minmax(0, 1fr);
+  min-height: 0;
+  /* chaque monde a son air : ambre du port, braise de la fonderie, orage du chantier */
+  background: linear-gradient(#1d3742, #56645b 60%, #a37c4c);
+}
+.w-foundry {
+  background: linear-gradient(#1d1512, #4a2317 55%, #a8481f);
+}
+.w-skyline {
+  background: linear-gradient(#1a1c2c, #383d58 62%, #5d6788);
+}
+.world[style] {
+  background:
+    linear-gradient(rgb(14 23 29 / 0.12), rgb(14 23 29 / 0.3)),
+    var(--pic) 50% 40% / cover;
+}
+/* nom du monde peint sur la tranche, comme sur un montant de conteneur */
+.world h2 {
+  display: grid;
+  place-items: center;
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  font-size: clamp(1.25rem, 3.4vh, 2rem);
+  font-weight: 900;
+  background: rgb(10 17 22 / 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  min-height: 0;
+}
+.cells {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-height: 0;
+}
+.cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.5rem 0.8rem 0.55rem;
+  overflow: hidden;
+  outline-offset: -5px;
+}
+.cell + .cell {
+  border-left: 2px solid rgb(8 14 18 / 0.45);
+}
+.profile {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.profile-team {
+  fill: var(--duo);
+}
+.profile-danger {
+  fill: #d2583c;
+}
+.cell-top {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.35rem;
+  background: rgb(10 17 22 / 0.72);
+}
+.cell-mark .medal {
+  width: 2.1rem;
+  height: 2.1rem;
+}
+.cell-name {
+  position: relative;
+  font-size: clamp(1.05rem, 2.7vh, 1.55rem);
+  text-wrap: balance;
+  /* seuls les mots trop longs pour leur case se coupent */
+  hyphens: auto;
+  hyphenate-limit-chars: 10 4 4;
+}
+.cell.locked .profile {
+  opacity: 0.75;
+}
+.cell.locked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(14 23 29 / 0.62);
+}
+.cell.locked .cell-top,
+.cell.locked .cell-name {
+  z-index: 1;
+}
+.cell.locked .cell-name {
+  color: var(--mist-2);
+}
+/* niveau choisi : encadré à la peinture claire */
+.cell[aria-checked='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 5px solid var(--mist);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .cell:not([aria-disabled='true']):not([aria-checked='true']):hover::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border: 3px solid rgb(220 228 224 / 0.55);
+  }
+}
+
+/* ───────── fiche du niveau ───────── */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.35rem, 1.3vh, 0.9rem);
+  min-height: 0;
+  padding: clamp(0.8rem, 2.4vh, 1.5rem) clamp(0.9rem, 1.4vw, 1.5rem);
+}
+.sheet h2 {
+  font-size: clamp(1.6rem, 4.8vh, 2.8rem);
+  font-weight: 900;
+}
+.sheet-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+}
+.sheet-hint {
+  font-size: 1.08rem;
+}
+.targets {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.targets li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 1.1rem;
+}
+.targets .medal {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+.targets .got b {
+  box-shadow: 0 0.18rem 0 var(--mist);
+}
+.sheet-best b {
+  font-size: 1.25rem;
+}
+.sheet-board {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid var(--ink);
+  padding-top: 0.6rem;
+}
+.sheet-act {
+  margin-top: auto;
+  display: grid;
+  gap: 0.5rem;
+}
+.sheet-more {
+  display: none;
+  justify-self: center;
+}
+.why {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 600;
+}
+.locked-why {
+  min-height: 3.4rem;
+}
+.ghost-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  line-height: 1.2;
+}
+.ghost-line .btn {
+  margin-left: auto;
+  width: var(--tap);
+  min-height: var(--tap);
+  margin-block: -0.3rem;
+}
+.cell-num {
+  display: none;
+}
+
+/* ───────── classement ───────── */
+.board-scroll {
+  flex: 1;
+}
+.board li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.2rem;
+  padding: 0.15rem 0.2rem;
+}
+.board-rank {
+  font-size: 1.4rem;
+  text-align: center;
+}
+.board-who b,
+.board-who small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-who small {
+  font-size: 0.88rem;
+}
+.board-time {
+  font-weight: 700;
+  font-size: 1.15rem;
+}
+.board .btn {
+  min-height: var(--tap);
+  width: var(--tap);
+}
+.board-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 1rem 1.2rem;
+  max-width: 46rem;
+  width: 100%;
+}
+
+/* téléphone à l'horizontale : tout tient, le classement passe sur son propre écran */
+@media (max-height: 560px) {
+  .told .sheet-best {
+    display: none;
+  }
+  .targets {
+    gap: 0.2rem;
+  }
+  .targets li {
+    gap: 0.2rem;
+    font-size: 1rem;
+  }
+  .targets .medal {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+  .sheet-board {
+    display: none;
+  }
+  .sheet-more {
+    display: inline-flex;
+  }
+  .sheet {
+    padding-block: 0.6rem;
+  }
+  .sheet-kind .quiet {
+    display: none;
+  }
+  .sheet-hint {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+  .cell {
+    padding: 0.3rem 0.4rem 0.35rem 0.5rem;
+  }
+  .cell-name {
+    font-size: 0.95rem;
+  }
+  .cell-top {
+    top: 0.3rem;
+    right: 0.4rem;
+  }
+  .cell-top .ico-kind {
+    width: 1.5rem;
+    height: 1.1rem;
+  }
+  .cell-mark .medal {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+  .btn.big {
+    min-height: 3rem;
+    font-size: 1.15rem;
+  }
+}
+
+/* petit téléphone : les cases n'ont plus la place d'un nom, la fiche le donne en grand */
+@media (max-height: 560px) and (max-width: 760px) {
+  .map {
+    grid-template-columns: minmax(0, 1fr) 17.5rem;
+    gap: 0.6rem;
+  }
+  .world h2 {
+    font-size: 1.02rem;
+  }
+  .cell-full {
+    display: none;
+  }
+  .cell-num {
+    display: inline;
+    font-size: 1.7rem;
+  }
+}
+
+@media (orientation: portrait) {
+  .map {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .worlds {
+    height: auto;
+    min-height: 100%;
+    grid-auto-rows: minmax(11.5rem, 1fr);
+  }
+  .bar-note {
+    display: none;
+  }
+  .sheet-board,
+  .sheet-kind .quiet {
+    display: none;
+  }
+  .sheet-more {
+    display: inline-flex;
+  }
+}
+@media (orientation: portrait) and (max-width: 699px) {
+  .cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+  }
+  .cell:nth-child(odd) {
+    border-left: 0;
+  }
+  .cell:nth-child(n + 3) {
+    border-top: 2px solid rgb(8 14 18 / 0.45);
+  }
+}

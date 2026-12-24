@@ -63,6 +63,17 @@ if (cmd === 'test') {
   const r = await api(`${VX}/publishers/google/models/${MODEL}:generateContent`, json(imageRequest(it)));
   await charge(`test ${it.name}`, PRICE.live1k);
   console.log(await saveImage(r, `${OUT}raw/test-${it.name}`), r.usageMetadata);
+} else if (cmd === 'live') {
+  // quelques retouches sans attendre un lot : plein tarif, variante suivante
+  for (const key of process.argv.slice(3)) {
+    const it = IMAGES.find((i) => `${i.dir}/${i.name}` === key);
+    if (!it) throw new Error(`inconnue : ${key}`);
+    const r = await api(`${VX}/publishers/google/models/${MODEL}:generateContent`, json(imageRequest(it, process.env.SIZE ?? '1K')));
+    let v = 0;
+    while (['png', 'jpg'].some((e) => existsSync(`${OUT}raw/${it.dir}__${it.name}__${v}.${e}`))) v++;
+    console.log(key, v, await saveImage(r, `${OUT}raw/${it.dir}__${it.name}__${v}`));
+    await charge(`direct ${key}`, process.env.SIZE === '2K' ? PRICE.live2k : PRICE.live1k);
+  }
 } else if (cmd === 'submit') {
   const only = process.argv.slice(3);
   const items = only.length ? IMAGES.filter((i) => only.includes(`${i.dir}/${i.name}`)) : IMAGES;
@@ -98,10 +109,16 @@ if (cmd === 'test') {
     const ls = await api(`${GCS}/storage/v1/b/${B}/o?prefix=${encodeURIComponent(j.prefix)}`);
     for (const o of ls.items ?? []) {
       if (!o.name.endsWith('.jsonl')) continue;
-      const text = (await api(`${GCS}/storage/v1/b/${B}/o/${encodeURIComponent(o.name)}?alt=media`, {}, true)).toString('utf8');
+      const bytes = await api(`${GCS}/storage/v1/b/${B}/o/${encodeURIComponent(o.name)}?alt=media`, {}, true);
       const byPrompt = new Map(IMAGES.map((i) => [i.prompt, i]));
       const count = new Map();
-      for (const line of text.trim().split('\n')) {
+      // plusieurs centaines de Mo de base64 : on découpe les lignes dans le tampon, pas dans une chaîne
+      for (let from = 0; from < bytes.length; ) {
+        let to = bytes.indexOf(10, from);
+        if (to < 0) to = bytes.length;
+        const line = bytes.toString('utf8', from, to).trim();
+        from = to + 1;
+        if (!line) continue;
         const row = JSON.parse(line);
         // la clé n'est pas toujours renvoyée : on retombe sur le texte du prompt
         let key = row.key;

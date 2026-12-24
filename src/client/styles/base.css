@@ -1,0 +1,140 @@
+/* Jetons, remise à zéro et typographie. Les couleurs de joueur ne servent QU'aux joueurs (DESIGN.md §2). */
+:root {
+  --p1: #f2b91d;
+  --p2: #3fa7d6;
+  --duo: #5fae6b;
+  --danger: #a63d2a;
+  --night: #16232b;
+  --steel: #2c3f48;
+  --steel-2: #3c525d;
+  --mist: #dce4e0;
+  --ink: #101a20;
+  /* texte secondaire : 5,2:1 sur la tôle, 8:1 sur la nuit */
+  --mist-2: #b4c1c0;
+  --gold: #d9b26a;
+  --silver: #c3cdd0;
+  --bronze: #b87b4d;
+
+  --stencil: 'Big Shoulders Stencil', 'Arial Narrow', sans-serif;
+  --text: 'Sofia Sans Semi Condensed', 'Arial Narrow', sans-serif;
+
+  --pad-x: max(clamp(1rem, 3.2vw, 3.5rem), env(safe-area-inset-left), env(safe-area-inset-right));
+  --pad-y: max(clamp(0.6rem, 2.6vh, 2rem), env(safe-area-inset-bottom));
+  --tap: 2.75rem;
+  --slam: cubic-bezier(0.2, 1.5, 0.4, 1);
+
+  color-scheme: dark;
+  /* l'interface grandit avec la plus petite dimension, sans descendre sous la taille choisie par l'utilisateur */
+  font-size: clamp(100%, 0.75rem + min(0.9vh, 0.55vw), 140%);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--night);
+}
+body {
+  font: 500 1rem/1.4 var(--text);
+  color: var(--mist);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  font-synthesis: none;
+}
+#app {
+  position: fixed;
+  inset: 0;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+  touch-action: manipulation;
+}
+ul,
+ol {
+  list-style: none;
+  padding: 0;
+}
+h1,
+h2,
+h3 {
+  font: 800 1.5rem/1 var(--stencil);
+  text-wrap: balance;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+p {
+  text-wrap: pretty;
+}
+svg {
+  display: block;
+}
+canvas,
+img {
+  display: block;
+  max-width: none;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.stencil {
+  font-family: var(--stencil);
+  font-weight: 800;
+  line-height: 1;
+}
+.quiet {
+  color: var(--mist-2);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Focus : un cadre clair détaché de l'élément, visible sur toutes les peintures. */
+:focus {
+  outline: none;
+}
+:focus-visible,
+:root[data-input='pad'] :focus {
+  outline: 3px solid var(--mist);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--ink);
+}
+/* la racine d'un écran prend le focus pour les lecteurs d'écran, sans cadre */
+main[tabindex='-1']:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

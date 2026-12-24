@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MotorCoop, contrôle du serveur</title>
+    <link rel="stylesheet" href="../fonts/fonts.css" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        padding: 32px clamp(16px, 5vw, 64px);
+        background: #16232b;
+        color: #dce4e0;
+        font: 500 17px/1.45 'Sofia Sans Semi Condensed', sans-serif;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font: 800 44px/1 'Big Shoulders Stencil', sans-serif;
+      }
+      p {
+        margin: 0 0 20px;
+        max-width: 62ch;
+      }
+      table {
+        width: min(100%, 900px);
+        border-collapse: collapse;
+        background: #2c3f48;
+      }
+      td {
+        padding: 9px 14px;
+        border-top: 2px solid #16232b;
+        vertical-align: top;
+      }
+      td:first-child {
+        width: 7.5em;
+        font-weight: 700;
+      }
+      td:last-child {
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+        opacity: 0.85;
+      }
+      tr[data-state='ok'] td:first-child {
+        color: #83d08f;
+      }
+      tr[data-state='ko'] {
+        background: #6d2b20;
+      }
+      #scene {
+        display: block;
+        margin-top: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Contrôle du serveur</h1>
+    <p id="summary">Contrôle en cours…</p>
+    <table>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="scene"></div>
+    <script type="module" src="./server.ts"></script>
+  </body>
+</html>

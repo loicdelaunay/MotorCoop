@@ -1,0 +1,70 @@
+# systemd. Installation : voir deploy/install.md.
+#   sudo cp deploy/motorcoop.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now motorcoop
+[Unit]
+Description=MotorCoop, jeu de moto en coop
+After=network.target
+
+[Service]
+Type=simple
+User=motorcoop
+Group=motorcoop
+WorkingDirectory=/opt/motorcoop
+# Chemin donné par « command -v node ». Un Node installé par nvm dans /home est invisible ici
+# (ProtectHome) : installer Node pour tout le système.
+ExecStart=/usr/bin/node dist/server/index.js
+
+Environment=NODE_ENV=production
+Environment=PORT=8787
+Environment=HOST=127.0.0.1
+Environment=BASE_PATH=/moto-coop
+Environment=ALLOWED_ORIGINS=https://loicdelaunay.com
+# créé par systemd, au nom de l'utilisateur motorcoop
+Environment=DATA_DIR=/var/lib/motorcoop
+StateDirectory=motorcoop
+StateDirectoryMode=0750
+UMask=0077
+# facultatif : une variable par ligne, prioritaire sur les valeurs ci-dessus
+EnvironmentFile=-/etc/motorcoop.env
+
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+
+# D'autres applications partagent la machine : celle-ci ne peut pas les étouffer.
+MemoryMax=600M
+TasksMax=64
+CPUWeight=50
+
+# Le service ne parle qu'à nginx, sur la machine. Retirer ces deux lignes pour l'ouvrir au réseau local.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+# Tout le système est en lecture seule, sauf /var/lib/motorcoop.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# MemoryDenyWriteExecute reste absent exprès : le moteur JavaScript compile à la volée.
+
+[Install]
+WantedBy=multi-user.target

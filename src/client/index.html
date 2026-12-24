@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>MotorCoop, le jeu de moto à deux</title>
+    <meta name="description" content="Un jeu de moto en 2D pour deux pilotes, dans le navigateur : en ligne avec un code à 4 lettres, ou sur le même écran." />
+    <meta name="theme-color" content="#16232B" />
+    <meta name="color-scheme" content="dark" />
+    <meta property="og:title" content="MotorCoop, le jeu de moto à deux" />
+    <meta property="og:description" content="Deux motos, un chantier, et personne ne passe sans l’autre. Rejoins-moi avec un code à 4 lettres." />
+    <meta property="og:type" content="website" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="MotorCoop" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preload" href="./fonts/big-shoulders-stencil-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/sofia-sans-semi-condensed-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./fonts/fonts.css" />
+    <!-- couleur de fond avant la première feuille de style : pas d'éclair blanc au chargement -->
+    <style>
+      html {
+        background: #16232b;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>MotorCoop a besoin de JavaScript. Active-le dans ton navigateur, puis recharge la page.</noscript>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

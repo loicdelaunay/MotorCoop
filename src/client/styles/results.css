@@ -1,0 +1,302 @@
+/* ───────── résultats : le chrono est peint sur un conteneur, la médaille s'y boulonne ───────── */
+.s-results {
+  grid-template-rows: minmax(0, 1fr);
+}
+.verdict {
+  position: absolute;
+  width: min(50vw, 100vh * 0.92);
+  right: max(6vw, 50vw - 100vh * 0.86);
+  top: 10vh;
+}
+.verdict .hang {
+  position: relative;
+  animation: lowered 0.95s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes lowered {
+  0% {
+    transform: translateY(-70vh);
+  }
+  62% {
+    transform: translateY(0) rotate(0.5deg);
+  }
+  80% {
+    transform: rotate(-0.3deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+.medal-drop {
+  position: absolute;
+  right: -3%;
+  bottom: -20%;
+  width: 31%;
+  aspect-ratio: 1;
+  visibility: hidden;
+}
+.medal-drop .medal {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0.5rem 0.5rem rgb(6 10 14 / 0.6));
+}
+/* l'image livrée aligne les trois pignons : or, argent, bronze */
+.medal-pic {
+  display: block;
+  background-size: 315% auto;
+  background-repeat: no-repeat;
+}
+.medal-pic.is-gold {
+  background-position: 0 50%;
+}
+.medal-pic.is-silver {
+  background-position: 50% 50%;
+}
+.medal-pic.is-bronze {
+  background-position: 100% 50%;
+}
+.hit .medal-drop {
+  visibility: visible;
+}
+.hit .medal-drop .medal {
+  animation: slam 0.34s cubic-bezier(0.5, 0, 0.9, 0.4) both;
+}
+@keyframes slam {
+  from {
+    transform: scale(3.1) rotate(-150deg);
+    opacity: 0;
+  }
+  70% {
+    opacity: 1;
+  }
+}
+/* le conteneur encaisse le coup au moment où le pignon touche la tôle */
+.hit .hang {
+  animation: knock 0.5s 0.32s ease-out;
+}
+@keyframes knock {
+  0% {
+    transform: translate(0, 0);
+  }
+  18% {
+    transform: translate(0.35rem, 0.55rem) rotate(0.5deg);
+  }
+  45% {
+    transform: translate(-0.2rem, -0.2rem) rotate(-0.25deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+.sparks {
+  position: absolute;
+  inset: 0;
+}
+.sparks i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 0.9rem;
+  background: #ffd58a;
+  opacity: 0;
+  rotate: var(--a);
+}
+.hit .sparks i {
+  animation: spark 0.5s 0.32s cubic-bezier(0.1, 0.8, 0.4, 1);
+}
+@keyframes spark {
+  0% {
+    opacity: 1;
+    transform: translateY(-2rem) scaleY(1.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(var(--d) * -14)) scaleY(0.3);
+  }
+}
+
+.s-results .faceoff {
+  align-items: end;
+  bottom: 4vh;
+}
+.s-results .faceoff .bike {
+  width: 78%;
+  margin-inline: auto;
+}
+.s-results .faceoff .won .bike {
+  width: 86%;
+}
+.s-results .faceoff .lost .bike {
+  width: 60%;
+}
+.s-results .alone {
+  justify-content: center;
+}
+.s-results .alone .slot {
+  flex: 0 1 46%;
+}
+.s-results .alone .bike {
+  width: 100%;
+}
+
+.results-side {
+  position: relative;
+  align-self: end;
+  justify-self: start;
+  width: min(25rem, 37vw);
+  min-width: 18.5rem;
+  display: grid;
+  gap: clamp(0.5rem, 1.8vh, 1rem);
+  padding-bottom: 2vh;
+}
+.results-side h1 {
+  font-size: clamp(1.9rem, min(7vh, 11.5vw), 4rem);
+  font-weight: 900;
+  line-height: 0.98;
+}
+.paint-name-1 {
+  color: var(--p1);
+}
+.paint-name-2 {
+  color: var(--p2);
+}
+.joke {
+  font-size: 1.15rem;
+}
+.record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.9rem;
+}
+.stamp {
+  padding: 0.25rem 0.6rem 0.3rem;
+  font-size: 1.25rem;
+  color: var(--ink);
+  background: var(--mist);
+  rotate: -2deg;
+}
+.results-side .duel {
+  font-size: 1.7rem;
+}
+.next {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.next > .why {
+  grid-column: 1 / -1;
+}
+.next .wide {
+  grid-column: 1 / -1;
+}
+.next .btn {
+  padding-inline: 0.7rem;
+}
+.unlocked {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.6rem 1rem;
+  line-height: 1.25;
+}
+.unlocked-art {
+  display: flex;
+}
+.unlocked-art svg {
+  width: 3.6rem;
+  height: 3.6rem;
+}
+.unlocked-art svg + svg {
+  margin-left: -0.7rem;
+}
+.unlocked b,
+.unlocked small {
+  display: block;
+}
+.unlocked small {
+  text-decoration: underline;
+  font-size: 0.92rem;
+}
+.sending {
+  font-size: 0.98rem;
+}
+
+@media (max-height: 480px) {
+  .verdict {
+    top: 13vh;
+    width: min(43vw, 100vh * 0.88);
+    right: 8vw;
+  }
+  .s-results .faceoff {
+    width: min(44vw, 100vh * 0.95);
+    right: 8vw;
+    bottom: 2vh;
+  }
+  .s-results .faceoff .bike {
+    width: 56%;
+  }
+  .s-results .faceoff .won .bike {
+    width: 66%;
+  }
+  .s-results .faceoff .lost .bike {
+    width: 48%;
+  }
+  .s-results .alone .slot {
+    flex-basis: 40%;
+  }
+  .s-results .alone .bike {
+    width: 92%;
+  }
+  .results-side {
+    width: 20.5rem;
+    align-self: center;
+    padding-bottom: 0;
+    gap: 0.45rem;
+  }
+  .results-side h1 {
+    font-size: 2rem;
+  }
+  .joke {
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+  .unlocked {
+    padding: 0.35rem 0.8rem;
+  }
+  .unlocked-art svg {
+    width: 2.6rem;
+    height: 2.6rem;
+  }
+  .unlocked small {
+    display: none;
+  }
+}
+@media (orientation: portrait) {
+  .verdict {
+    width: 74vw;
+    right: 14vw;
+    top: 7vh;
+  }
+  .s-results .faceoff {
+    width: 84vw;
+    right: 8vw;
+    top: calc(7vh + 28vw + 3vh);
+    bottom: auto;
+  }
+  .s-results .faceoff .bike {
+    width: 66%;
+  }
+  .s-results .faceoff .won .bike {
+    width: 74%;
+  }
+  .s-results .alone .bike {
+    width: 100%;
+  }
+  .results-side {
+    width: auto;
+    padding-bottom: 0;
+    justify-self: stretch;
+  }
+}

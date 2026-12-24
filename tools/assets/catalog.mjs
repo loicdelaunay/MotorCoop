@@ -17,7 +17,7 @@ const add = (dir, name, ratio, alpha, prompt, extra = {}) => list.push({ dir, na
 // ── Décors de fond : ciel opaque + 3 couches transparentes, posées par répétition en miroir ──
 const layers = {
   docks: {
-    sky: 'Only sky and distant sea horizon in the lowest fifth of the image: layered dusk clouds, one band of amber light, a few first stars.',
+    sky: 'Matte painting of an empty sky at dusk above a flat calm open sea, horizon line in the lowest tenth of the image. Petrol-blue sky at the top with a few first stars, long layered clouds, one soft band of amber light just above the horizon. Absolutely nothing else in the picture: no land, no building, no ship, no crane, no bird. Semi-realistic painterly video game art, no text.',
     far: 'A long continuous row of far-away harbour gantry cranes and the hull of a moored container ship, as hazy blue silhouettes with a few tiny warm lights, all standing on one common flat base line at the bottom edge.',
     mid: 'A long continuous row of stacked shipping containers in faded paints, a brick warehouse with saw-tooth roof and lit windows, lamp posts, all standing on one common flat base line at the bottom edge.',
     near: 'A long continuous row of quayside details: chain-link fence, bollards, coiled ropes, pallets, a parked forklift, pipes, all standing on one common flat base line at the bottom edge, in dark silhouette with warm rim light.',
@@ -29,7 +29,7 @@ const layers = {
     near: 'A long continuous row of close foundry details: valve wheels, chains hanging, slag heaps, steel coils, railings, all standing on one common flat base line at the bottom edge, in dark silhouette with orange rim light.',
   },
   skyline: {
-    sky: 'Only a stormy night sky: heavy violet-grey clouds lit from inside by one distant lightning glow, rain veils.',
+    sky: 'Matte painting of an empty stormy night sky filling the whole picture: heavy violet-grey clouds lit from inside by one distant lightning glow, slanted rain veils, darker toward the top. Absolutely nothing else in the picture: no horizon, no building, no crane, no tower, no city. Semi-realistic painterly video game art, no text.',
     far: 'A long continuous city skyline of far-away skyscrapers seen from very high up, hazy blue silhouettes with hundreds of tiny warm windows and red aviation lights, on one common flat base line at the bottom edge.',
     mid: 'A long continuous row of unfinished skyscraper frames: concrete columns, steel beams, tower cranes with red lights, safety nets, on one common flat base line at the bottom edge.',
     near: 'A long continuous row of construction site details: scaffolding, rebar bundles, concrete buckets, tarpaulins blown by the wind, railings, on one common flat base line at the bottom edge, in dark silhouette with cold rim light.',
@@ -37,7 +37,8 @@ const layers = {
 };
 for (const w of Object.keys(layers)) {
   const l = layers[w];
-  add('bg', `${w}-sky`, '16:9', false, `Backdrop painting set in ${WORLD[w]}. ${l.sky} ${STYLE}`);
+  // les ciels extérieurs ne nomment pas le lieu, sinon le modèle y ajoute des grues déjà présentes dans les calques
+  add('bg', `${w}-sky`, '16:9', false, w === 'foundry' ? `Backdrop painting set in ${WORLD[w]}. ${l.sky} ${STYLE}` : l.sky);
   for (const k of ['far', 'mid', 'near'])
     add('bg', `${w}-${k}`, '4:1', true, `Parallax layer for a side-scrolling game set in ${WORLD[w]}. ${l[k]} The row runs edge to edge across the full width. Everything above the objects is empty and transparent. ${k === 'near' ? '' : HAZE} ${STYLE}`);
 }

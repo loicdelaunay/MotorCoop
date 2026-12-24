@@ -1,0 +1,178 @@
+/* ───────── salon : la scène du titre, dont le conteneur porte maintenant le code ───────── */
+.s-lobby .hang {
+  width: min(50vw, 100vh * 0.94);
+  right: max(6vw, 50vw - 100vh * 0.86);
+  top: 19vh;
+}
+.s-lobby .faceoff {
+  bottom: 5vh;
+  gap: 4%;
+}
+.s-lobby .faceoff {
+  align-items: end;
+}
+.slot {
+  flex: 1;
+  min-width: 0;
+}
+.s-lobby .faceoff .bike {
+  width: 78%;
+  margin-inline: auto;
+}
+.slot figcaption {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  margin-top: 0.7rem;
+  text-align: center;
+  line-height: 1.2;
+}
+.slot figcaption b {
+  padding: 0.3rem 0.8rem;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+.slot figcaption b .quiet {
+  color: inherit;
+  font-weight: 500;
+}
+.slot-1 figcaption b {
+  background: var(--p1);
+}
+.slot-2 figcaption b {
+  background: var(--p2);
+}
+.slot-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  padding: 0.15rem 0.6rem;
+}
+/* place libre : la moto est là, en ombre, sans pilote */
+.slot.free .bike {
+  filter: brightness(0.1) opacity(0.72);
+}
+.slot.free figcaption b {
+  background: var(--steel);
+  color: var(--mist);
+}
+
+.lobby-side {
+  position: relative;
+  align-self: end;
+  width: min(24rem, 36vw);
+  min-width: 18rem;
+  display: grid;
+  gap: clamp(0.6rem, 2vh, 1.2rem);
+  padding-bottom: 2vh;
+}
+.create {
+  display: grid;
+  gap: 0.5rem;
+}
+.join {
+  display: grid;
+  gap: 0.5rem;
+}
+.join label {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+.join-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+}
+.code-field {
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-align: center;
+  text-transform: uppercase;
+  padding: 0.1rem 0.6rem;
+}
+.code-field::placeholder {
+  color: #6f8088;
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 650;
+}
+.share-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.6rem;
+}
+.share-row .btn {
+  padding-inline: 0.8rem;
+}
+.my-name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.8rem;
+  font-weight: 650;
+}
+.plain-code {
+  font-family: var(--text);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.note .lamp {
+  display: inline-block;
+  margin-right: 0.4rem;
+}
+
+@media (max-height: 480px) {
+  .s-lobby .hang {
+    top: 17vh;
+    width: min(44vw, 100vh * 0.88);
+    right: 7vw;
+  }
+  .s-lobby .faceoff {
+    width: min(48vw, 100vh * 1.1);
+    right: 5vw;
+    bottom: 2vh;
+  }
+  .s-lobby .faceoff .bike {
+    width: 58%;
+  }
+  .slot figcaption {
+    margin-top: 0.3rem;
+  }
+  .slot figcaption b {
+    font-size: 1rem;
+    padding: 0.1rem 0.6rem;
+  }
+  .lobby-side {
+    padding-bottom: 0;
+    gap: 0.5rem;
+    align-self: center;
+    width: 19.5rem;
+  }
+  .lobby-side p {
+    line-height: 1.25;
+  }
+}
+
+@media (orientation: portrait) {
+  .s-lobby .hang {
+    width: 68vw;
+    right: 16vw;
+    top: 15vh;
+  }
+  .s-lobby .faceoff {
+    top: calc(15vh + 24vw + 3vh);
+    bottom: auto;
+    width: 92vw;
+    right: 4vw;
+  }
+  .lobby-side {
+    width: auto;
+    padding-bottom: 0;
+  }
+}

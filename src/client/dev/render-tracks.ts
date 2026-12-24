@@ -1,0 +1,6 @@
+/** Preuve figée du premier niveau : trois motos, une piste d'entrées chacune. */
+export const QUAI_TRACKS = {
+  puce: 'tAGAIAmPIAmPAhuPIBKPPgmPIAmPPgmPIBuPAgmPPhKPAgmPIBKPAgmILBuPAgmPPgmPAgmAIAmPIAmPAgmAAgmPAgmAAiSPIC2PAgmPICSPAgmPIAmPAgmPPhKPAgmAPgmIEhuPAgmPIBKPAgmPPgmAAgmPIAmIEiSPAgmAAi2PAhuPIBuPAgmILDaPAg',
+  mistral: 'tAGAIC2PIAmPAgmPID-PAgmAAhKPAgmPIAmPAhKPIAmPAgmIEhKPAgmANwmAAgmPAgmPPjaPAgmPPgmPAgmIEgmPAgmIEhKPAgmILBuPAgmIEgmPIBKPAhKPIC2PAgmILDaPAgmPICSPAgmIEgmPPgmPICSPAg',
+  mule: 'tAGAIBKPIAmPAhuPPgmAAi2PAgmPIAnwIQmILAmPAgmPIBKPAgmPIAmPAgmAPgmPAgmADUiPAgmPIBKPAgmAAgmILAmPAgmPIEiPAgmPIAmPAgmAAhuPAgmPIAmPAgmAAgmPIDaPAgmPPhKPICSPAg',
+} as const;

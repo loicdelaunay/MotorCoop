@@ -1,0 +1,43 @@
+import { register } from '../i18n';
+
+/** Une phrase par type d'erreur (`net.error.<type>`) et par motif d'attente (`net.wait.<motif>`). */
+register({
+  fr: {
+    'net.error.offline': 'Le serveur ne répond pas. Vérifie ta connexion, puis réessaie.',
+    'net.error.not-found': 'Aucun salon ne porte ce code. Vérifie les quatre lettres avec ton coéquipier.',
+    'net.error.full': 'Ce salon est déjà complet. Crée le tien.',
+    'net.error.version': 'Vous n’avez pas la même version du jeu. Rechargez la page tous les deux.',
+    'net.error.busy': 'Tous les salons sont pris. Réessaie dans une minute.',
+    'net.error.limit': 'Trop de salons ouverts depuis ta connexion. Fermes-en un, puis réessaie.',
+    'net.error.rate': 'Trop d’essais à la suite. Attends une minute, puis réessaie.',
+    'net.error.invalid': 'Le serveur n’a pas compris le jeu. Recharge la page.',
+    'net.error.expired': 'Le salon a fermé, il ne s’y passait plus rien. Crées-en un nouveau.',
+    'net.error.closed': 'Le salon est fermé. Crées-en un nouveau.',
+    'net.error.peer-left': 'Ton coéquipier est parti.',
+    'net.error.peer-lost': 'La connexion avec ton coéquipier est perdue.',
+    'net.error.load-failed': 'Le niveau ne s’est pas chargé chez vous deux. Réessayez.',
+    'net.wait.start': 'Ton coéquipier arrive…',
+    'net.wait.lost': 'Connexion perdue. On attend ton coéquipier : {n} s',
+    'net.wait.away': 'Ton coéquipier s’est absenté. On l’attend : {n} s',
+    'net.wait.self': 'Ta connexion est coupée. Nouvel essai : {n} s',
+  },
+  en: {
+    'net.error.offline': 'The server isn’t answering. Check your connection, then try again.',
+    'net.error.not-found': 'No room has this code. Check the four letters with your teammate.',
+    'net.error.full': 'This room is already full. Create your own.',
+    'net.error.version': 'You don’t have the same version of the game. Both of you, reload the page.',
+    'net.error.busy': 'Every room is taken. Try again in a minute.',
+    'net.error.limit': 'Too many rooms open from your connection. Close one, then try again.',
+    'net.error.rate': 'Too many attempts in a row. Wait a minute, then try again.',
+    'net.error.invalid': 'The server didn’t understand the game. Reload the page.',
+    'net.error.expired': 'The room closed because nothing was happening. Create a new one.',
+    'net.error.closed': 'The room is closed. Create a new one.',
+    'net.error.peer-left': 'Your teammate left.',
+    'net.error.peer-lost': 'The connection to your teammate is lost.',
+    'net.error.load-failed': 'The level didn’t load for both of you. Try again.',
+    'net.wait.start': 'Your teammate is on the way…',
+    'net.wait.lost': 'Connection lost. Waiting for your teammate: {n} s',
+    'net.wait.away': 'Your teammate stepped away. Waiting: {n} s',
+    'net.wait.self': 'Your connection dropped. Trying again: {n} s',
+  },
+});

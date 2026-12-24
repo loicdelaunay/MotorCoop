@@ -1,0 +1,316 @@
+/* ───────── décor commun ───────── */
+.backdrop,
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.quay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.quay[data-ready] {
+  opacity: 1;
+  transition: opacity 0.25s;
+}
+.backdrop .dim {
+  position: absolute;
+  inset: 0;
+  background: var(--night);
+}
+
+/* ───────── le conteneur suspendu ───────── */
+.hang {
+  position: absolute;
+}
+.swing {
+  position: relative;
+  transform-origin: 50% -90vh;
+  rotate: var(--tilt);
+  animation: sway 7.5s ease-in-out infinite alternate;
+}
+@keyframes sway {
+  from {
+    transform: rotate(-0.32deg);
+  }
+  to {
+    transform: rotate(0.32deg);
+  }
+}
+.swing canvas {
+  position: relative;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 1.6rem 1.6rem rgb(6 10 14 / 0.55));
+}
+.slings {
+  position: absolute;
+  bottom: calc(100% - 3px);
+  left: 0;
+  width: 100%;
+  height: 60vh;
+}
+.hook {
+  position: absolute;
+  bottom: calc(100% + 60vh * 0.235);
+  left: 50%;
+  width: clamp(2.2rem, 7%, 5rem);
+  translate: -50% 0;
+}
+
+/* ───────── titre ───────── */
+.s-title {
+  display: block;
+  padding: 0;
+}
+.title-art {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.title-art[data-ready] {
+  opacity: 1;
+  transition: opacity 0.35s;
+}
+.art-back,
+.art-swing {
+  position: absolute;
+}
+/* vent du large : le conteneur dérive, tire sur ses élingues, revient */
+.art-swing {
+  animation: sway-art 6.5s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes sway-art {
+  from {
+    transform: rotate(-0.75deg);
+  }
+  to {
+    transform: rotate(0.75deg);
+  }
+}
+.title-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(14 23 29 / 0.82), rgb(14 23 29 / 0) 52%),
+    linear-gradient(0deg, rgb(14 23 29 / 0.6), rgb(14 23 29 / 0) 30%);
+}
+.s-title .hang {
+  width: min(62vw, 100vh * 1.16);
+  right: max(2.5vw, 50vw - 100vh * 1.02);
+  top: 17vh;
+}
+.faceoff {
+  position: absolute;
+  right: max(5vw, 50vw - 100vh * 0.95);
+  bottom: 5vh;
+  width: min(56vw, 100vh * 1.02);
+  display: flex;
+  justify-content: space-between;
+}
+.faceoff .bike {
+  width: 41%;
+}
+/* Moto de menu : même encombrement pour la photo et pour le dessin de secours. La photo déborde du cadre
+   (cape, fanion) : voir BOX dans ui/portraits.ts, 2,60 m pour un cadre de 2,08 m. */
+.bike {
+  --side: 1;
+  position: relative;
+  aspect-ratio: 208 / 210;
+  scale: var(--side) 1;
+}
+.bike.alone-bike {
+  aspect-ratio: 208 / 132;
+}
+.bike.flip {
+  --side: -1;
+}
+.bike-in {
+  position: absolute;
+  inset: 0;
+}
+.bike img,
+.bike svg {
+  position: absolute;
+  bottom: 0;
+}
+.bike img {
+  left: -12.5%;
+  width: 125%;
+  height: auto;
+}
+.bike svg {
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* ombre de contact sur le quai */
+.bike::before {
+  content: '';
+  position: absolute;
+  left: 2%;
+  right: 2%;
+  bottom: -2.5%;
+  height: 7%;
+  border-radius: 50%;
+  background: rgb(5 9 12 / 0.75);
+  filter: blur(0.35rem);
+  opacity: 0;
+}
+/* chaque moto arrive de son côté en roulant, une seule fois */
+.bike[data-in]::before {
+  opacity: 1;
+}
+.faceoff .bike-in {
+  animation: roll-in 0.7s cubic-bezier(0.15, 0.75, 0.25, 1) both;
+}
+@keyframes roll-in {
+  from {
+    transform: translateX(-60%);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+.title-menu {
+  position: absolute;
+  left: var(--pad-x);
+  bottom: calc(var(--pad-y) + 4.2vh);
+  width: min(23rem, 34vw);
+  min-width: 17.5rem;
+  display: grid;
+  gap: clamp(0.4rem, 1.5vh, 0.8rem);
+}
+.btn.mode {
+  justify-content: start;
+  text-align: left;
+  gap: 1rem;
+  padding: clamp(0.4rem, 1.5vh, 0.85rem) 1.1rem;
+  min-height: clamp(3.4rem, 10vh, 5.2rem);
+}
+.btn.mode b {
+  display: block;
+  font-size: 1.35rem;
+  font-weight: 750;
+}
+.btn.mode small {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+.btn.mode.is-steel small {
+  color: var(--mist-2);
+}
+.riders {
+  flex: none;
+  width: 4rem;
+  height: 2.2rem;
+}
+.title-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.1rem;
+  margin-top: 0.3rem;
+}
+.title-foot {
+  position: absolute;
+  right: var(--pad-x);
+  bottom: var(--pad-y);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.btn.bare {
+  color: var(--mist);
+}
+
+@media (max-height: 480px) {
+  .title-links {
+    flex-wrap: nowrap;
+    gap: 0;
+    justify-content: space-between;
+  }
+  .title-links .ico {
+    display: none;
+  }
+  .title-foot {
+    top: var(--pad-y);
+    bottom: auto;
+    z-index: 2;
+  }
+  .s-title .hang {
+    top: 14vh;
+    width: min(54vw, 100vh * 1.2);
+    right: 3.5vw;
+  }
+  .faceoff {
+    bottom: 4vh;
+    right: 8vw;
+    width: min(46vw, 100vh * 1.04);
+  }
+  .faceoff .bike {
+    width: 38%;
+  }
+  .title-menu {
+    bottom: var(--pad-y);
+    gap: 0.35rem;
+    width: 19rem;
+  }
+  .btn.mode {
+    gap: 0.7rem;
+    padding-inline: 0.8rem;
+  }
+  .riders {
+    width: 3.1rem;
+  }
+  .btn.mode b {
+    font-size: 1.15rem;
+  }
+  .btn.mode small {
+    font-size: 0.875rem;
+  }
+}
+
+@media (max-height: 480px) and (max-width: 760px) {
+  .s-title .hang {
+    width: 47vw;
+    top: 17vh;
+  }
+}
+
+@media (orientation: portrait) {
+  .title-links {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .s-title .hang {
+    width: 86vw;
+    right: 8vw;
+    top: 15vh;
+  }
+  .faceoff {
+    width: 88vw;
+    right: 6vw;
+    bottom: auto;
+    top: calc(15vh + 24vw + 5vh);
+  }
+  .title-menu {
+    width: auto;
+    right: var(--pad-x);
+    bottom: calc(var(--pad-y) + 3.2rem);
+  }
+  .title-shade {
+    background: linear-gradient(0deg, var(--night) 46%, rgb(22 35 43 / 0) 60%);
+  }
+  .title-foot {
+    left: var(--pad-x);
+    justify-content: space-between;
+  }
+}
