@@ -136,9 +136,9 @@ export class Director {
   /** hauteur de vue confortable pour une moto : plus large vite et haut, plus serrée sur petit écran */
   private height(s: Subject, sw: number, sh: number): number {
     const small = Math.max(0, Math.min(1, (620 - sh) / 260));
-    const base = lerp(10.6, 7.9, small);
+    const base = lerp(8.7, 7.1, small);
     const speed = Math.min(1, Math.hypot(s.vx, s.vy) / 18);
-    const h = base * (1 + 0.24 * speed * speed) + Math.min(3.4, Math.max(0, s.up - 1.5) * 0.4);
+    const h = base * (1 + 0.36 * speed * speed) + Math.min(3.4, Math.max(0, s.up - 1.5) * 0.4);
     // cadre étroit (demi-écran, portrait) : on garantit de voir assez loin devant
     return Math.max(h, (lerp(13.5, 12, small) * sh) / sw);
   }

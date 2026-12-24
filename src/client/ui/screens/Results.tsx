@@ -194,6 +194,9 @@ export function Results() {
     if (!o) return;
     // la médaille tombe quand le conteneur s'est stabilisé ; le son part avec l'impact
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // défaite : pas d'arrivée, ou course perdue par le seul pilote de cet appareil
+    const lost = o.ticks < 0 || (typeof o.winner === 'number' && mate.value !== null && o.winner !== roomView.value?.me);
+    audio.jingle(lost ? 'defeat' : 'victory');
     const timers = [
       window.setTimeout(
         () => {

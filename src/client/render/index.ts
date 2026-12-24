@@ -1,3 +1,5 @@
+// La CSP du serveur interdit new Function(), dont PixiJS se sert par défaut : cette variante s'en passe.
+import 'pixi.js/unsafe-eval';
 import { Container, Rectangle, Texture, WebGLRenderer } from 'pixi.js';
 import type { BikeView, DecorDef, LevelDef, MechView, Pose, SimEvent, WorldView } from '@shared/types';
 import type { FaceSet, PlayerLook } from '@shared/cosmetics';
@@ -361,6 +363,8 @@ export class GameRenderer {
     f.width = v.sw;
     f.height = v.sh;
     this.renderer.render({ container: L.root, target: this.target, clear: k === 0 });
+    // le filtre du fantôme fait oublier à Pixi le canevas de cette texture : sans lui, plus de redimensionnement
+    this.target.source.resource ??= this.renderer.canvas;
   }
 
   private moveBikes(L: Loaded, dt: number, tick: number): void {
@@ -441,6 +445,12 @@ export class GameRenderer {
   }
 
   // ───────────────────────── réglages ─────────────────────────
+  /** vrai une seule fois après un éclair : l'écran de jeu fait alors gronder le tonnerre */
+  takeThunder(): boolean {
+    const t = this.effects.thunder;
+    this.effects.thunder = false;
+    return t;
+  }
   setQuality(q: Quality): void {
     if (q === this.quality) return;
     this.quality = q;

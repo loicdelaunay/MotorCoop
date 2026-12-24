@@ -50,6 +50,9 @@ let ready: typeof Audio | null = null;
 /** Façade du son : muette tant que le module n'est pas là, elle ne fait jamais attendre un écran. */
 export const audio = {
   ui: (name: UiSound): void => ready?.ui(name),
+  jingle: (name: 'victory' | 'defeat'): void => ready?.jingle(name),
+  /** coup de gaz au garage, avec le timbre de la moto affichée */
+  rev: (look: PlayerLook): void => ready?.rev(look),
 
   start(): void {
     void loadAudio().then(

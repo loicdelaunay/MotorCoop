@@ -89,6 +89,7 @@ export class Runner {
       const dt = live ? Math.min(dtMs, 100) / 1000 : 0;
       if (draw) r.frame(prev, cur, session.alpha, dt);
       if (events.length > 0) r.onEvents(events, cur);
+      if (r.takeThunder?.()) audio.thunder?.();
       if (draw) this.watchSides(r);
       if (live) audio.frame(cur, dt);
       if (events.length > 0) audio.onEvents(events, cur);
@@ -115,7 +116,7 @@ export class Runner {
     for (const e of events) {
       if (e.player === undefined || !this.p.session.local.includes(e.player)) continue;
       if (e.type === 'crash') this.p.input.shake(e.player, 1);
-      else if (e.type === 'land' && (e.value ?? 0) > 4) this.p.input.shake(e.player, Math.min(0.8, ((e.value ?? 0) - 3) / 12));
+      else if (e.type === 'land' && (e.value ?? 0) > 4) this.p.input.shake(e.player, Math.min(0.8, ((e.value ?? 0) - 2) / 12));
     }
   }
   /** Quelle moitié d'écran montre qui ? Un même point ne se projette différemment que si l'écran est coupé. */

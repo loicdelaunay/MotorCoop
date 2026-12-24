@@ -415,7 +415,6 @@ export type SimEventType =
   | 'plateOff'
   | 'moveStart'
   | 'moveStop'
-  | 'impact' // choc d'un objet, value = vitesse
   | 'bump' // les deux motos se touchent, value = vitesse
   | 'emote'
   | 'reset' // la section est remise en place

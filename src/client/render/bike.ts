@@ -1,3 +1,5 @@
+// La CSP du serveur interdit new Function(), dont PixiJS se sert par défaut : cette variante s'en passe.
+import 'pixi.js/unsafe-eval';
 import { ColorMatrixFilter, Container, Texture, type Sprite } from 'pixi.js';
 import { BIKES, GEO } from '@shared/bikes';
 import { PAINTS, type FaceSet, type PlayerLook } from '@shared/cosmetics';

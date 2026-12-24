@@ -15,6 +15,8 @@ export interface RendererLike {
   setQuality(q: Quality): void;
   project(x: number, y: number, player: number): { x: number; y: number; visible: boolean };
   resize(): void;
+  /** vrai une seule fois après un éclair */
+  takeThunder?(): boolean;
   destroy(): void;
 }
 
@@ -30,6 +32,7 @@ export interface AudioLike {
   ui(name: 'move' | 'select' | 'back' | 'error' | 'unlock' | 'medal' | 'shutter'): void;
   suspend(): void;
   resume(): void;
+  thunder?(): void;
 }
 
 /** Rendu et son injectés : l'écran de jeu se teste ainsi avec des remplaçants. */
@@ -65,5 +68,6 @@ export function guardAudio(audio: AudioLike): AudioLike {
     ui: guard(audio.ui),
     suspend: guard(audio.suspend),
     resume: guard(audio.resume),
+    thunder: guard(audio.thunder ?? (() => undefined)),
   };
 }

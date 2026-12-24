@@ -35,6 +35,8 @@ export class Effects {
   private bolt = 3;
   /** éclair en cours, 0..1 */
   flash = 0;
+  /** un éclair vient de tomber : lu puis remis à zéro par l'écran de jeu, qui fait gronder le tonnerre */
+  thunder = false;
 
   bike(s: Stage, b: BikeView, i: number, pipe: { x: number; y: number; a: number }): void {
     const dt = s.dt;
@@ -156,13 +158,6 @@ export class Effects {
         case 'finish':
           gates?.finish.confetti(s);
           break;
-        case 'impact': {
-          const v = e.value ?? 0;
-          if (v < 2) break;
-          this.ringPuff(s, e.x, e.y, Math.min(1, v / 9), s.theme.dust, 0.2);
-          cam.shake(Math.min(0.35, v * 0.03));
-          break;
-        }
         case 'bump':
           this.sparks(s, e.x, e.y, 0, 2.6, Math.min(12, 4 + Math.round((e.value ?? 0) * 1.5)), 0.4);
           if ((e.value ?? 0) > 5) cam.shake(0.22);
@@ -205,6 +200,7 @@ export class Effects {
         this.bolt = 5 + Math.random() * 9;
         if (s.flashes) {
           this.flash = 1;
+          this.thunder = true;
           cam.shake(0.12);
         }
       }

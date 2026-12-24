@@ -287,15 +287,6 @@ export class PropLayer {
     this.drag = new LoopVoice(mix, 'scrape', mix.sfx, [{ type: 'lowpass', f: 1400, q: 0.6 }]);
   }
 
-  /** Choc annoncé par la simulation : il remplace la déduction pour cet objet. */
-  impact(id: string | undefined, value: number, at: Place): boolean {
-    const it = this.items.find((p) => p.def.id === id);
-    if (!it) return false;
-    it.wait = 0.15;
-    this.hit(it.def, value, at);
-    return true;
-  }
-
   private hit(def: PropDef, dv: number, at: Place): void {
     const force = clamp((dv - 1) / 6, 0.12, 1);
     this.mix.play(PROP_SHOT[def.kind], {

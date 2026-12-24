@@ -97,7 +97,7 @@ function Preview({ look, face, box }: { look: PlayerLook; face: FaceSet | null; 
       <div class="preview-gl" ref={host} aria-hidden="true" />
       {!room && <BikeArt look={look} photo={face?.neutral} />}
       {room && (
-        <Btn paint="steel2" class="rev" onClick={() => room.rev()}>
+        <Btn paint="steel2" class="rev" onClick={() => (room.rev(), audio.rev(look))}>
           {t('garage.rev')}
         </Btn>
       )}

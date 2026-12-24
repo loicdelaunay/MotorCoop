@@ -82,6 +82,7 @@ const enum P {
   PrevResp,
   LastBump,
   Slope, // pente lissée du sol sous la moto (rad)
+  PrevVx,
   _Size,
 }
 const enum W {
@@ -995,15 +996,23 @@ export class Sim {
   }
 
   // ───────────────────────── contacts ─────────────────────────
-  private groundUnder(col: number): number {
+  /** vitesse d'enfoncement (m/s) au premier contact, mesurée par groundUnder avec la vitesse d'avant le choc */
+  private impact = 0;
+  private groundUnder(col: number, vx = 0, vy = 0): number {
     const c = this.world.getCollider(col);
     let skin = -1;
     this.world.contactPairsWith(c, (o) => {
       if (skin >= 0) return;
       const s = this.colSkin.get(o.handle);
       if (s === undefined) return;
-      this.world.contactPair(c, o, (m) => {
-        for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) < 0.015) skin = s;
+      this.world.contactPair(c, o, (m, flipped) => {
+        for (let k = 0; k < m.numContacts(); k++)
+          if (m.contactDist(k) < 0.015) {
+            skin = s;
+            const n = m.normal();
+            const into = (vx * n.x + vy * n.y) * (flipped ? -1 : 1);
+            if (into > this.impact) this.impact = into;
+          }
       });
     });
     return skin;
@@ -1082,7 +1091,9 @@ export class Sim {
         }
       }
       this.drive(i, bits, live);
-      this.sp(i, P.PrevVy, this.body(this.bikes[i].chassis).linvel().y);
+      const pv = this.body(this.bikes[i].chassis).linvel();
+      this.sp(i, P.PrevVx, pv.x);
+      this.sp(i, P.PrevVy, pv.y);
     }
 
     for (let k = 1; k <= SUBSTEPS; k++) {
@@ -1109,8 +1120,9 @@ export class Sim {
     const ch = this.body(b.chassis);
     const t = ch.translation();
     const status = this.p(i, P.Status);
-    const gr = this.groundUnder(b.colWheelR);
-    const gf = this.groundUnder(b.colWheelF);
+    this.impact = 0;
+    const gr = this.groundUnder(b.colWheelR, this.p(i, P.PrevVx), this.p(i, P.PrevVy));
+    const gf = this.groundUnder(b.colWheelF, this.p(i, P.PrevVx), this.p(i, P.PrevVy));
     this.sp(i, P.RearG, gr + 1);
     this.sp(i, P.FrontG, gf + 1);
     const wr = this.body(b.wheelR);
@@ -1122,8 +1134,7 @@ export class Sim {
     const air = this.p(i, P.Air);
     if (gr >= 0 || gf >= 0) {
       if (air > 8) {
-        const drop = ch.linvel().y - this.p(i, P.PrevVy);
-        this.emit('land', t.x, t.y - 0.5, { player: i, value: Math.max(0, drop) });
+        this.emit('land', t.x, t.y - 0.5, { player: i, value: this.impact });
         const turns = this.p(i, P.FlipAcc) / TAU;
         const k = turns >= 0 ? Math.floor(turns + 0.22) : -Math.floor(-turns + 0.22);
         if (k !== 0 && status === 0) this.emit('flip', t.x, t.y, { player: i, value: k });

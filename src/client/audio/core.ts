@@ -37,7 +37,7 @@ const ESSENTIAL: ShotId[] = ['count', 'go', 'land.soft', 'land.hard', 'shift', '
 /** Un même événement peut revenir plusieurs fois (rebonds, retour arrière du réseau) : délai minimal en secondes. */
 const COOLDOWN: Partial<Record<SimEvent['type'], number>> = {
   land: 0.09, crash: 0.7, respawn: 0.3, checkpoint: 0.5, flip: 0.3, plateOn: 0.12, plateOff: 0.12, moveStart: 0.5, moveStop: 0.5,
-  impact: 0.08, bump: 0.18, emote: 0.4, reset: 1, count: 0.5, go: 2, finish: 2, over: 2,
+  bump: 0.18, emote: 0.4, reset: 1, count: 0.5, go: 2, finish: 2, over: 2,
 };
 
 /**
@@ -171,8 +171,7 @@ export class AudioCore {
     s.tick = cur.tick;
     cur.bikes.forEach((b, i) => {
       if (!s.engines[i]) return;
-      // l'événement « land » ne mesure que le premier soixantième de seconde du choc, déjà amorti par la
-      // suspension : on garde donc la vitesse d'arrivée, projetée sur l'axe vertical de la moto
+      // vitesse d'arrivée projetée sur l'axe vertical de la moto : complète « land », qui ne voit que le contact
       if (b.airTicks > 1) s.fall[i] = Math.max(0, b.vx * Math.sin(b.chassis.a) - b.vy * Math.cos(b.chassis.a));
       const local = s.local.includes(i);
       const at = s.ear.place(b.chassis.x, b.chassis.y, 10);
@@ -264,9 +263,6 @@ export class AudioCore {
       case 'moveStop':
         // un pont qui s'ouvre au loin est une information : on l'entend toujours un peu
         mix.play(e.type === 'moveStart' ? 'mech.start' : 'mech.stop', { gain: Math.max(0.3, at.gain), pan: at.pan, cutoff: Math.max(1800, at.cutoff), send: 0.35 });
-        break;
-      case 'impact':
-        if (!s.props.impact(e.id, value, at)) mix.play('prop.block', { gain: at.gain * Math.min(1, value / 7), pan: at.pan, cutoff: at.cutoff });
         break;
       case 'bump':
         mix.play('bump', { gain: Math.max(0.3, Math.min(1, value / 7)) * at.gain, pan: at.pan });
